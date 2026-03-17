@@ -8,7 +8,7 @@
     ".": "./src/index.js"
   },
   "bin": {
-    "netblip": "./bin/cli.js"
+    "netblip": "bin/cli.js"
   },
   "scripts": {
     "test": "node --experimental-vm-modules node_modules/.bin/jest",
@@ -27,6 +27,7 @@
     "download",
     "cli"
   ],
+  "author": "bryanmarkf",
   "license": "MIT",
   "devDependencies": {
     "jest": "^30.3.0"

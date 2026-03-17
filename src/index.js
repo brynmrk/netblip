@@ -57,3 +57,6 @@ export async function speedtest(opts = {}) {
  * @property {{ avg: number, min: number, max: number, jitter: number }} latency
  * @property {string} unit      - Always 'Mbps'
  */
+
+// Default export for convenience: import netblip from 'netblip'
+export default { speedtest, loadHistory, computeTrends };
