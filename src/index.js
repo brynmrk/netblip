@@ -2,6 +2,9 @@ import { measureLatency } from './latency.js';
 import { measureDownload } from './download.js';
 import { measureUpload } from './upload.js';
 import { resolveConfig } from './config.js';
+import { saveResult, loadHistory, computeTrends } from './history.js';
+
+export { loadHistory, computeTrends };
 
 /**
  * Run a full speed test.
@@ -22,6 +25,8 @@ export async function speedtest(opts = {}) {
     uploadUrl,
     latencySamples,
     uploadSizeMB,
+    saveHistory,
+    historyFile,
     onProgress,
   } = resolveConfig(opts);
 
@@ -36,7 +41,13 @@ export async function speedtest(opts = {}) {
   notify('upload');
   const upload = await measureUpload(uploadUrl, uploadSizeMB);
 
-  return { download, upload, latency, unit: 'Mbps' };
+  const result = { download, upload, latency, unit: 'Mbps' };
+
+  if (saveHistory) {
+    saveResult(result, historyFile);
+  }
+
+  return result;
 }
 
 /**

@@ -1,0 +1,99 @@
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
+import { join, dirname } from 'path';
+import { homedir } from 'os';
+
+/**
+ * Default history file location: ~/.netblip/history.json
+ * Can be overridden via NETBLIP_HISTORY_FILE env var or config.
+ */
+export function getHistoryPath(configPath) {
+  if (configPath) return configPath;
+  if (process.env.NETBLIP_HISTORY_FILE) return process.env.NETBLIP_HISTORY_FILE;
+  return join(homedir(), '.netblip', 'history.json');
+}
+
+/**
+ * Load history from disk. Returns [] if file doesn't exist or is corrupt.
+ */
+export function loadHistory(historyPath) {
+  const path = getHistoryPath(historyPath);
+  if (!existsSync(path)) return [];
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Append a result entry to the history file.
+ * @param {object} result - NetblipResult
+ * @param {string} [historyPath]
+ */
+export function saveResult(result, historyPath) {
+  const path = getHistoryPath(historyPath);
+
+  // Ensure directory exists
+  const dir = dirname(path);
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+
+  const history = loadHistory(path);
+  history.push({ ...result, timestamp: new Date().toISOString() });
+  writeFileSync(path, JSON.stringify(history, null, 2), 'utf8');
+  return path;
+}
+
+/**
+ * Compute trends from history entries.
+ * Returns averages + a simple direction indicator.
+ *
+ * @param {object[]} entries
+ * @returns {object|null}
+ */
+export function computeTrends(entries) {
+  if (!entries || entries.length === 0) return null;
+
+  const avg = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
+  const trend = (arr) => {
+    if (arr.length < 2) return 'stable';
+    const half = Math.floor(arr.length / 2);
+    const first = avg(arr.slice(0, half));
+    const second = avg(arr.slice(half));
+    const delta = ((second - first) / first) * 100;
+    if (delta > 5) return 'improving';
+    if (delta < -5) return 'declining';
+    return 'stable';
+  };
+
+  // For latency, lower is better — invert the trend direction
+  const invertTrend = (t) => t === 'improving' ? 'declining' : t === 'declining' ? 'improving' : 'stable';
+
+  const downloads = entries.map((e) => e.download);
+  const uploads = entries.map((e) => e.upload);
+  const latencies = entries.map((e) => e.latency.avg);
+
+  return {
+    count: entries.length,
+    oldest: entries[0].timestamp,
+    newest: entries[entries.length - 1].timestamp,
+    download: {
+      avg: Math.round(avg(downloads) * 100) / 100,
+      min: Math.min(...downloads),
+      max: Math.max(...downloads),
+      trend: trend(downloads),
+    },
+    upload: {
+      avg: Math.round(avg(uploads) * 100) / 100,
+      min: Math.min(...uploads),
+      max: Math.max(...uploads),
+      trend: trend(uploads),
+    },
+    latency: {
+      avg: Math.round(avg(latencies)),
+      min: Math.min(...latencies),
+      max: Math.max(...latencies),
+      trend: invertTrend(trend(latencies)), // higher latency = worse = declining
+    },
+    unit: 'Mbps',
+  };
+}

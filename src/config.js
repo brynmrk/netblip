@@ -11,6 +11,8 @@ export const BUILTIN_DEFAULTS = {
   uploadUrl:      'https://speed.cloudflare.com/__up',
   latencySamples: 5,
   uploadSizeMB:   10,
+  saveHistory:    false,   // opt-in: set to true or pass --save flag
+  historyFile:    null,    // null = use default ~/.netblip/history.json
 };
 
 /**
@@ -64,6 +66,8 @@ function envOverrides() {
   if (process.env.NETBLIP_UPLOAD_URL)      out.uploadUrl      = process.env.NETBLIP_UPLOAD_URL;
   if (process.env.NETBLIP_LATENCY_SAMPLES) out.latencySamples = Number(process.env.NETBLIP_LATENCY_SAMPLES);
   if (process.env.NETBLIP_UPLOAD_SIZE_MB)  out.uploadSizeMB   = Number(process.env.NETBLIP_UPLOAD_SIZE_MB);
+  if (process.env.NETBLIP_SAVE_HISTORY)    out.saveHistory    = process.env.NETBLIP_SAVE_HISTORY !== '0';
+  if (process.env.NETBLIP_HISTORY_FILE)    out.historyFile    = process.env.NETBLIP_HISTORY_FILE;
   return out;
 }
 
