@@ -1,0 +1,85 @@
+import { readFileSync, existsSync } from 'fs';
+import { resolve, join } from 'path';
+import { homedir } from 'os';
+
+/**
+ * Built-in defaults
+ */
+export const BUILTIN_DEFAULTS = {
+  latencyUrl:     'https://speed.cloudflare.com/__down?bytes=0',
+  downloadUrl:    'https://speed.cloudflare.com/__down?bytes=25000000',
+  uploadUrl:      'https://speed.cloudflare.com/__up',
+  latencySamples: 5,
+  uploadSizeMB:   10,
+};
+
+/**
+ * Candidate config file locations (checked in order, first found wins):
+ *  1. NETBLIP_CONFIG env var
+ *  2. ./netblip.config.json  (project-local)
+ *  3. ~/.netbliprc           (user home)
+ */
+function findConfigFile() {
+  if (process.env.NETBLIP_CONFIG) {
+    return resolve(process.env.NETBLIP_CONFIG);
+  }
+  const local = resolve(process.cwd(), 'netblip.config.json');
+  if (existsSync(local)) return local;
+
+  const home = join(homedir(), '.netbliprc');
+  if (existsSync(home)) return home;
+
+  return null;
+}
+
+/**
+ * Load and parse config from disk (JSON).
+ * Returns an empty object if no file found or parse fails.
+ */
+function loadFileConfig(path) {
+  if (!path) return {};
+  try {
+    const raw = readFileSync(path, 'utf8');
+    return JSON.parse(raw);
+  } catch (err) {
+    console.warn(`[netblip] Warning: could not parse config file at ${path}: ${err.message}`);
+    return {};
+  }
+}
+
+/**
+ * Resolve final config: builtins < file config < env overrides < runtime opts
+ *
+ * Env vars supported:
+ *   NETBLIP_LATENCY_URL
+ *   NETBLIP_DOWNLOAD_URL
+ *   NETBLIP_UPLOAD_URL
+ *   NETBLIP_LATENCY_SAMPLES
+ *   NETBLIP_UPLOAD_SIZE_MB
+ */
+function envOverrides() {
+  const out = {};
+  if (process.env.NETBLIP_LATENCY_URL)     out.latencyUrl     = process.env.NETBLIP_LATENCY_URL;
+  if (process.env.NETBLIP_DOWNLOAD_URL)    out.downloadUrl    = process.env.NETBLIP_DOWNLOAD_URL;
+  if (process.env.NETBLIP_UPLOAD_URL)      out.uploadUrl      = process.env.NETBLIP_UPLOAD_URL;
+  if (process.env.NETBLIP_LATENCY_SAMPLES) out.latencySamples = Number(process.env.NETBLIP_LATENCY_SAMPLES);
+  if (process.env.NETBLIP_UPLOAD_SIZE_MB)  out.uploadSizeMB   = Number(process.env.NETBLIP_UPLOAD_SIZE_MB);
+  return out;
+}
+
+/**
+ * Resolve the full config, merging all layers.
+ * @param {object} [runtimeOpts] - options passed directly to speedtest()
+ * @returns {object} merged config
+ */
+export function resolveConfig(runtimeOpts = {}) {
+  const filePath = findConfigFile();
+  const fileConfig = loadFileConfig(filePath);
+
+  return {
+    ...BUILTIN_DEFAULTS,
+    ...fileConfig,
+    ...envOverrides(),
+    ...runtimeOpts,
+  };
+}

@@ -1,15 +1,7 @@
 import { measureLatency } from './latency.js';
 import { measureDownload } from './download.js';
 import { measureUpload } from './upload.js';
-
-/**
- * Default endpoints (Cloudflare Speed Test — public, no auth required)
- */
-const DEFAULTS = {
-  latencyUrl:  'https://speed.cloudflare.com/__down?bytes=0',
-  downloadUrl: 'https://speed.cloudflare.com/__down?bytes=25000000', // 25 MB
-  uploadUrl:   'https://speed.cloudflare.com/__up',
-};
+import { resolveConfig } from './config.js';
 
 /**
  * Run a full speed test.
@@ -25,13 +17,13 @@ const DEFAULTS = {
  */
 export async function speedtest(opts = {}) {
   const {
-    latencyUrl   = DEFAULTS.latencyUrl,
-    downloadUrl  = DEFAULTS.downloadUrl,
-    uploadUrl    = DEFAULTS.uploadUrl,
-    latencySamples = 5,
-    uploadSizeMB   = 10,
+    latencyUrl,
+    downloadUrl,
+    uploadUrl,
+    latencySamples,
+    uploadSizeMB,
     onProgress,
-  } = opts;
+  } = resolveConfig(opts);
 
   const notify = (stage) => onProgress?.({ stage });
 

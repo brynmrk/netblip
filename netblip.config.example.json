@@ -1,0 +1,7 @@
+{
+  "latencyUrl":     "https://speed.cloudflare.com/__down?bytes=0",
+  "downloadUrl":    "https://speed.cloudflare.com/__down?bytes=25000000",
+  "uploadUrl":      "https://speed.cloudflare.com/__up",
+  "latencySamples": 5,
+  "uploadSizeMB":   10
+}

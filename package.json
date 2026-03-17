@@ -11,9 +11,24 @@
     "netblip": "./bin/cli.js"
   },
   "scripts": {
-    "test": "node --experimental-vm-modules node_modules/.bin/jest"
+    "test": "node --experimental-vm-modules node_modules/.bin/jest",
+    "test:watch": "node --experimental-vm-modules node_modules/.bin/jest --watch"
   },
-  "keywords": ["speedtest", "internet", "network", "latency", "upload", "download", "cli"],
+  "jest": {
+    "testEnvironment": "node",
+    "transform": {}
+  },
+  "keywords": [
+    "speedtest",
+    "internet",
+    "network",
+    "latency",
+    "upload",
+    "download",
+    "cli"
+  ],
   "license": "MIT",
-  "dependencies": {}
+  "devDependencies": {
+    "jest": "^30.3.0"
+  }
 }

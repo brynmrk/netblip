@@ -1,0 +1,74 @@
+import { jest } from '@jest/globals';
+import { resolveConfig, BUILTIN_DEFAULTS } from '../src/config.js';
+import { writeFileSync, unlinkSync, existsSync } from 'fs';
+import { join } from 'path';
+import { tmpdir } from 'os';
+
+describe('resolveConfig', () => {
+  const tmpConfig = join(tmpdir(), 'netblip-test.json');
+
+  afterEach(() => {
+    // Clean env
+    delete process.env.NETBLIP_CONFIG;
+    delete process.env.NETBLIP_LATENCY_URL;
+    delete process.env.NETBLIP_DOWNLOAD_URL;
+    delete process.env.NETBLIP_UPLOAD_URL;
+    delete process.env.NETBLIP_LATENCY_SAMPLES;
+    delete process.env.NETBLIP_UPLOAD_SIZE_MB;
+    if (existsSync(tmpConfig)) unlinkSync(tmpConfig);
+  });
+
+  it('returns built-in defaults when nothing else is set', () => {
+    const config = resolveConfig();
+    expect(config).toMatchObject(BUILTIN_DEFAULTS);
+  });
+
+  it('runtime opts override defaults', () => {
+    const config = resolveConfig({ latencySamples: 10 });
+    expect(config.latencySamples).toBe(10);
+    expect(config.uploadSizeMB).toBe(BUILTIN_DEFAULTS.uploadSizeMB);
+  });
+
+  it('env vars override defaults', () => {
+    process.env.NETBLIP_LATENCY_URL = 'https://custom-latency.example.com';
+    process.env.NETBLIP_LATENCY_SAMPLES = '8';
+
+    const config = resolveConfig();
+    expect(config.latencyUrl).toBe('https://custom-latency.example.com');
+    expect(config.latencySamples).toBe(8);
+  });
+
+  it('runtime opts override env vars', () => {
+    process.env.NETBLIP_LATENCY_SAMPLES = '8';
+    const config = resolveConfig({ latencySamples: 3 });
+    expect(config.latencySamples).toBe(3);
+  });
+
+  it('loads config from NETBLIP_CONFIG file path', () => {
+    writeFileSync(tmpConfig, JSON.stringify({ uploadSizeMB: 50, latencySamples: 3 }));
+    process.env.NETBLIP_CONFIG = tmpConfig;
+
+    const config = resolveConfig();
+    expect(config.uploadSizeMB).toBe(50);
+    expect(config.latencySamples).toBe(3);
+  });
+
+  it('runtime opts override file config', () => {
+    writeFileSync(tmpConfig, JSON.stringify({ uploadSizeMB: 50 }));
+    process.env.NETBLIP_CONFIG = tmpConfig;
+
+    const config = resolveConfig({ uploadSizeMB: 5 });
+    expect(config.uploadSizeMB).toBe(5);
+  });
+
+  it('warns and falls back to defaults on invalid JSON', () => {
+    writeFileSync(tmpConfig, 'not-valid-json');
+    process.env.NETBLIP_CONFIG = tmpConfig;
+
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const config = resolveConfig();
+    expect(config).toMatchObject(BUILTIN_DEFAULTS);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('could not parse'));
+    warnSpy.mockRestore();
+  });
+});
