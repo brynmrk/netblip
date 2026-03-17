@@ -1,0 +1,19 @@
+{
+  "name": "netblip",
+  "version": "0.1.0",
+  "description": "Measure your internet speed — download, upload, and latency from the terminal.",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "bin": {
+    "netblip": "./bin/cli.js"
+  },
+  "scripts": {
+    "test": "node --experimental-vm-modules node_modules/.bin/jest"
+  },
+  "keywords": ["speedtest", "internet", "network", "latency", "upload", "download", "cli"],
+  "license": "MIT",
+  "dependencies": {}
+}
