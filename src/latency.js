@@ -1,16 +1,56 @@
 /**
  * Measures latency (ping) to a given URL.
- * Performs multiple HEAD requests and returns avg, min, max, jitter (ms).
+ * Performs multiple requests and returns avg, min, max, jitter (ms).
+ *
+ * Strategy per host:
+ *   - nflxvideo.net (fast.com CDN): GET with Range: bytes=0-0
+ *     Probes the actual CDN endpoint with a 1-byte fetch — far more accurate
+ *     than a HEAD to the CDN root, which often gets served by a different edge.
+ *   - All others: HEAD request (no body transfer)
+ */
+
+const RANGE_PROBE_HOSTS = ['nflxvideo.net'];
+
+function needsRangeProbe(url) {
+  try {
+    const host = new URL(url).hostname;
+    return RANGE_PROBE_HOSTS.some(h => host.endsWith(h));
+  } catch {
+    return false;
+  }
+}
+
+async function probe(url, useRange) {
+  if (useRange) {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { Range: 'bytes=0-0' },
+      cache: 'no-store',
+    });
+    // Drain the 1-byte body to get an accurate round-trip time
+    await res.arrayBuffer();
+  } else {
+    await fetch(url, { method: 'HEAD', cache: 'no-store' });
+  }
+}
+
+/**
+ * Measure latency to a URL.
+ *
+ * @param {string} url
+ * @param {number} [samples=5]
+ * @returns {Promise<{ avg: number, min: number, max: number, jitter: number }>}
  */
 export async function measureLatency(url, samples = 5) {
+  const useRange = needsRangeProbe(url);
   const times = [];
 
   for (let i = 0; i < samples; i++) {
     const start = performance.now();
     try {
-      await fetch(url, { method: 'HEAD', cache: 'no-store' });
+      await probe(url, useRange);
     } catch {
-      // ignore individual failures
+      // ignore individual failures — they'll show as gaps in stats
     }
     times.push(performance.now() - start);
   }
