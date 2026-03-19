@@ -6,9 +6,10 @@ import { homedir } from 'os';
  * Built-in defaults
  */
 export const BUILTIN_DEFAULTS = {
-  latencyUrl:     'https://speed.cloudflare.com/__down?bytes=0',
-  downloadUrl:    'https://speed.cloudflare.com/__down?bytes=25000000',
-  uploadUrl:      'https://speed.cloudflare.com/__up',
+  provider:       'cloudflare', // 'cloudflare' | 'fast'
+  latencyUrl:     null,         // null = resolved from provider
+  downloadUrl:    null,
+  uploadUrl:      null,
   latencySamples: 5,
   uploadSizeMB:   10,
   saveHistory:    false,   // opt-in: set to true or pass --save flag
@@ -61,6 +62,7 @@ function loadFileConfig(path) {
  */
 function envOverrides() {
   const out = {};
+  if (process.env.NETBLIP_PROVIDER)        out.provider       = process.env.NETBLIP_PROVIDER;
   if (process.env.NETBLIP_LATENCY_URL)     out.latencyUrl     = process.env.NETBLIP_LATENCY_URL;
   if (process.env.NETBLIP_DOWNLOAD_URL)    out.downloadUrl    = process.env.NETBLIP_DOWNLOAD_URL;
   if (process.env.NETBLIP_UPLOAD_URL)      out.uploadUrl      = process.env.NETBLIP_UPLOAD_URL;

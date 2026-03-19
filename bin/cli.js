@@ -1,13 +1,22 @@
 #!/usr/bin/env node
 import { speedtest, loadHistory, computeTrends } from '../src/index.js';
 import { getHistoryPath } from '../src/history.js';
+import { PROVIDERS } from '../src/providers.js';
 
 const args = process.argv.slice(2);
+
+function getFlag(name) {
+  const idx = args.indexOf(name);
+  if (idx === -1) return null;
+  return args[idx + 1] ?? null;
+}
+
 const flags = {
-  save:    args.includes('--save'),
-  history: args.includes('--history') || args.includes('--trends'),
-  clear:   args.includes('--clear'),
-  help:    args.includes('--help') || args.includes('-h'),
+  save:     args.includes('--save'),
+  history:  args.includes('--history') || args.includes('--trends'),
+  clear:    args.includes('--clear'),
+  help:     args.includes('--help') || args.includes('-h'),
+  provider: getFlag('--provider'),
 };
 
 if (flags.help) {
@@ -15,17 +24,24 @@ if (flags.help) {
   netblip — internet speed test
 
   Usage:
-    npx netblip              Run a speed test (results not saved)
-    npx netblip --save       Run and save result to history
-    npx netblip --history    Show historical results and trends
-    npx netblip --clear      Clear saved history
-    npx netblip --help       Show this help
+    npx netblip                        Run a speed test (results not saved)
+    npx netblip --provider fast        Use fast.com (Netflix) as test provider
+    npx netblip --provider cloudflare  Use Cloudflare (default)
+    npx netblip --save                 Run and save result to history
+    npx netblip --history              Show historical results and trends
+    npx netblip --clear                Clear saved history
+    npx netblip --help                 Show this help
+
+  Providers:
+    cloudflare  (default) — Cloudflare speed.cloudflare.com
+    fast                  — Netflix fast.com CDN (upload falls back to Cloudflare)
 
   Config:
     netblip.config.json (project) or ~/.netbliprc (global)
     See netblip.config.example.json for all options.
 
   Env vars:
+    NETBLIP_PROVIDER         Provider name (cloudflare|fast)
     NETBLIP_SAVE_HISTORY=1   Always save results
     NETBLIP_HISTORY_FILE     Custom history file path
 `);
@@ -72,6 +88,12 @@ if (flags.clear) {
   process.exit(0);
 }
 
+// --- Validate provider flag ---
+if (flags.provider && !PROVIDERS.includes(flags.provider.toLowerCase())) {
+  console.error(`\n  ❌ Unknown provider "${flags.provider}". Available: ${PROVIDERS.join(', ')}\n`);
+  process.exit(1);
+}
+
 // --- Run speed test ---
 const STAGES = {
   latency:  '🏓 Measuring latency...',
@@ -79,7 +101,13 @@ const STAGES = {
   upload:   '📤 Testing upload...',
 };
 
-console.log('\n  netblip — internet speed test\n');
+const PROVIDER_LABELS = {
+  cloudflare: 'Cloudflare',
+  fast:       'fast.com (Netflix)',
+};
+
+const providerName = (flags.provider ?? 'cloudflare').toLowerCase();
+console.log(`\n  netblip — internet speed test  [${PROVIDER_LABELS[providerName] ?? providerName}]\n`);
 
 function progress({ stage }) {
   process.stdout.write(`\r  ${STAGES[stage]}   `);
@@ -89,6 +117,7 @@ try {
   const result = await speedtest({
     onProgress: progress,
     saveHistory: flags.save,
+    ...(flags.provider ? { provider: flags.provider } : {}),
   });
 
   process.stdout.write('\r' + ' '.repeat(40) + '\r');
@@ -97,6 +126,10 @@ try {
   console.log(`  📥 Download : ${download} Mbps`);
   console.log(`  📤 Upload   : ${upload} Mbps`);
   console.log(`  🏓 Latency  : ${latency.avg}ms  (min ${latency.min}ms / max ${latency.max}ms / jitter ${latency.jitter}ms)`);
+
+  if (result._uploadNote) {
+    console.log(`\n  ℹ️  ${result._uploadNote}`);
+  }
 
   if (flags.save) {
     const histPath = getHistoryPath(null);

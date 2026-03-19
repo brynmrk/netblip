@@ -1,7 +1,10 @@
 {
-  "latencyUrl":     "https://speed.cloudflare.com/__down?bytes=0",
-  "downloadUrl":    "https://speed.cloudflare.com/__down?bytes=25000000",
-  "uploadUrl":      "https://speed.cloudflare.com/__up",
+  "provider":       "cloudflare",
   "latencySamples": 5,
-  "uploadSizeMB":   10
+  "uploadSizeMB":   10,
+
+  "// provider":      "Set to 'cloudflare' (default) or 'fast' (Netflix fast.com)",
+  "// latencyUrl":    "Override provider latency URL (optional)",
+  "// downloadUrl":   "Override provider download URL (optional)",
+  "// uploadUrl":     "Override provider upload URL (optional)"
 }
