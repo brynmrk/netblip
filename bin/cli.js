@@ -11,12 +11,16 @@ function getFlag(name) {
   return args[idx + 1] ?? null;
 }
 
+const watchRaw = getFlag('--watch');
 const flags = {
   save:     args.includes('--save'),
   history:  args.includes('--history') || args.includes('--trends'),
   clear:    args.includes('--clear'),
   help:     args.includes('--help') || args.includes('-h'),
   provider: getFlag('--provider'),
+  watch:    args.includes('--watch'),
+  watchInterval: watchRaw !== null ? Math.max(10, parseInt(watchRaw, 10) || 60) : 60,
+  alertBelow: getFlag('--alert-below') ? parseFloat(getFlag('--alert-below')) : null,
 };
 
 if (flags.help) {
@@ -30,6 +34,9 @@ if (flags.help) {
     npx netblip --save                 Run and save result to history
     npx netblip --history              Show historical results and trends
     npx netblip --clear                Clear saved history
+    npx netblip --watch [seconds]      Run continuously (default: every 60s, min 10s)
+    npx netblip --watch 30             Run every 30 seconds
+    npx netblip --watch --alert-below 10   Alert when download drops below 10 Mbps
     npx netblip --help                 Show this help
 
   Providers:
@@ -92,6 +99,101 @@ if (flags.clear) {
 if (flags.provider && !PROVIDERS.includes(flags.provider.toLowerCase())) {
   console.error(`\n  ❌ Unknown provider "${flags.provider}". Available: ${PROVIDERS.join(', ')}\n`);
   process.exit(1);
+}
+
+// --- Watch mode ---
+if (flags.watch) {
+  const interval = flags.watchInterval;
+  const providerName = (flags.provider ?? 'cloudflare').toLowerCase();
+  const PROVIDER_LABELS = { cloudflare: 'Cloudflare', fast: 'fast.com (Netflix)' };
+  const STAGES = {
+    latency:  '🏓 Measuring latency...',
+    download: '📥 Testing download...',
+    upload:   '📤 Testing upload...',
+  };
+  const TREND_ICON = { improving: '📈', declining: '📉', stable: '➡️ ' };
+
+  console.log(`\n  netblip — watch mode  [${PROVIDER_LABELS[providerName] ?? providerName}]`);
+  console.log(`  Interval : ${interval}s${flags.alertBelow !== null ? `  |  Alert below : ${flags.alertBelow} Mbps download` : ''}`);
+  console.log('  Press Ctrl+C to stop\n');
+
+  let runCount = 0;
+
+  const runOnce = async () => {
+    runCount++;
+    const ts = new Date().toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    process.stdout.write(`  ─── Run #${runCount}  ${ts} ───\n`);
+
+    function progress({ stage }) {
+      process.stdout.write(`\r  ${STAGES[stage]}   `);
+    }
+
+    try {
+      const result = await speedtest({
+        onProgress: progress,
+        saveHistory: true,
+        ...(flags.provider ? { provider: flags.provider } : {}),
+      });
+
+      process.stdout.write('\r' + ' '.repeat(40) + '\r');
+
+      const { download, upload, latency } = result;
+      console.log(`  📥 Download : ${download} Mbps`);
+      console.log(`  📤 Upload   : ${upload} Mbps`);
+      console.log(`  🏓 Latency  : ${latency.avg}ms  (min ${latency.min}ms / max ${latency.max}ms / jitter ${latency.jitter}ms)`);
+
+      if (result._uploadNote) {
+        console.log(`  ℹ️  ${result._uploadNote}`);
+      }
+
+      if (flags.alertBelow !== null && download < flags.alertBelow) {
+        console.log(`\n  ⚠️  ALERT: Download ${download} Mbps is below threshold of ${flags.alertBelow} Mbps!\n`);
+      }
+
+      // Show mini running summary every 5 runs
+      if (runCount % 5 === 0) {
+        const { getHistoryPath } = await import('../src/history.js');
+        const histPath = getHistoryPath(null);
+        const history = loadHistory(histPath);
+        if (history.length >= 5) {
+          const recent = history.slice(-5);
+          const avgDown = (recent.reduce((s, e) => s + e.download, 0) / recent.length).toFixed(1);
+          const avgUp   = (recent.reduce((s, e) => s + e.upload, 0)   / recent.length).toFixed(1);
+          const avgLat  = Math.round(recent.reduce((s, e) => s + e.latency.avg, 0) / recent.length);
+          const trends  = computeTrends(recent);
+          console.log(`\n  📊 Last 5 runs avg: ↓ ${avgDown} Mbps  ↑ ${avgUp} Mbps  ◉ ${avgLat}ms`);
+          console.log(`     Trends: ↓ ${TREND_ICON[trends.download.trend]}  ↑ ${TREND_ICON[trends.upload.trend]}  ◉ ${TREND_ICON[trends.latency.trend]}\n`);
+        }
+      } else {
+        console.log();
+      }
+
+      return result;
+    } catch (err) {
+      process.stdout.write('\n');
+      console.error(`  ❌ Error: ${err.message}\n`);
+      return null;
+    }
+  };
+
+  // Handle Ctrl+C gracefully
+  process.on('SIGINT', () => {
+    console.log(`\n\n  👋 Watch mode stopped after ${runCount} run${runCount !== 1 ? 's' : ''}. History saved.\n`);
+    process.exit(0);
+  });
+
+  // Run loop
+  while (true) {
+    const start = Date.now();
+    await runOnce();
+    const elapsed = Date.now() - start;
+    const wait = Math.max(0, interval * 1000 - elapsed);
+    if (wait > 0) {
+      const waitSec = Math.round(wait / 1000);
+      process.stdout.write(`  ⏱  Next run in ${waitSec}s... (Ctrl+C to stop)\n\n`);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
 }
 
 // --- Run speed test ---
