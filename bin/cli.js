@@ -2,6 +2,7 @@
 import { speedtest, loadHistory, computeTrends } from '../src/index.js';
 import { getHistoryPath } from '../src/history.js';
 import { PROVIDERS } from '../src/providers.js';
+import { resolveConfig } from '../src/config.js';
 
 const args = process.argv.slice(2);
 
@@ -22,6 +23,7 @@ const flags = {
   watchInterval: watchRaw !== null ? Math.max(10, parseInt(watchRaw, 10) || 60) : 60,
   alertBelow: getFlag('--alert-below') ? parseFloat(getFlag('--alert-below')) : null,
 };
+const cliConfig = resolveConfig(flags.provider ? { provider: flags.provider } : {});
 
 if (flags.help) {
   console.log(`
@@ -104,7 +106,7 @@ if (flags.provider && !PROVIDERS.includes(flags.provider.toLowerCase())) {
 // --- Watch mode ---
 if (flags.watch) {
   const interval = flags.watchInterval;
-  const providerName = (flags.provider ?? 'cloudflare').toLowerCase();
+  const providerName = cliConfig.provider.toLowerCase();
   const PROVIDER_LABELS = { cloudflare: 'Cloudflare', fast: 'fast.com (Netflix)' };
   const STAGES = {
     latency:  '🏓 Measuring latency...',
@@ -152,8 +154,7 @@ if (flags.watch) {
 
       // Show mini running summary every 5 runs
       if (runCount % 5 === 0) {
-        const { getHistoryPath } = await import('../src/history.js');
-        const histPath = getHistoryPath(null);
+        const histPath = getHistoryPath(cliConfig.historyFile);
         const history = loadHistory(histPath);
         if (history.length >= 5) {
           const recent = history.slice(-5);
@@ -208,7 +209,7 @@ const PROVIDER_LABELS = {
   fast:       'fast.com (Netflix)',
 };
 
-const providerName = (flags.provider ?? 'cloudflare').toLowerCase();
+const providerName = cliConfig.provider.toLowerCase();
 console.log(`\n  netblip — internet speed test  [${PROVIDER_LABELS[providerName] ?? providerName}]\n`);
 
 function progress({ stage }) {

@@ -1,0 +1,93 @@
+import { spawn } from 'child_process';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+
+const testDir = dirname(fileURLToPath(import.meta.url));
+const repoDir = dirname(testDir);
+const cliPath = join(repoDir, 'bin', 'cli.js');
+const networkFixture = join(testDir, 'fixtures', 'mock-network.js');
+
+function runCli(args = [], env = {}) {
+  return new Promise((resolve, reject) => {
+    const outputDir = mkdtempSync(join(tmpdir(), 'netblip-cli-test-'));
+    const stdoutPath = join(outputDir, 'stdout.txt');
+    const stderrPath = join(outputDir, 'stderr.txt');
+    const isolatedConfigPath = join(outputDir, 'netblip.config.json');
+    writeFileSync(isolatedConfigPath, '{}');
+    const stdoutFd = openSync(stdoutPath, 'w');
+    const stderrFd = openSync(stderrPath, 'w');
+    const cleanEnv = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !name.startsWith('NETBLIP_'))
+    );
+    const child = spawn(
+      process.execPath,
+      ['--import', networkFixture, cliPath, ...args],
+      {
+        cwd: repoDir,
+        env: {
+          ...cleanEnv,
+          NETBLIP_CONFIG: isolatedConfigPath,
+          NETBLIP_TEST_ISOLATE_HOME_STATE: '1',
+          ...env,
+        },
+        stdio: ['ignore', stdoutFd, stderrFd],
+      }
+    );
+    const guard = setTimeout(() => child.kill('SIGKILL'), 3000);
+
+    child.on('error', reject);
+    child.on('close', (code, signal) => {
+      clearTimeout(guard);
+      closeSync(stdoutFd);
+      closeSync(stderrFd);
+      const stdout = readFileSync(stdoutPath, 'utf8');
+      const stderr = readFileSync(stderrPath, 'utf8');
+      rmSync(outputDir, { recursive: true, force: true });
+      resolve({ code, signal, stdout, stderr });
+    });
+  });
+}
+
+describe('netblip CLI', () => {
+  it('labels the provider selected through environment configuration', async () => {
+    const result = await runCli([], {
+      NETBLIP_PROVIDER: 'fast',
+      NETBLIP_LATENCY_SAMPLES: '1',
+      NETBLIP_UPLOAD_SIZE_MB: '0.0001',
+      NETBLIP_SAVE_HISTORY: '0',
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('[fast.com (Netflix)]');
+  });
+
+  it('uses the configured history file for watch summaries', async () => {
+    const configDir = mkdtempSync(join(tmpdir(), 'netblip-watch-test-'));
+    const configPath = join(configDir, 'netblip.config.json');
+    const historyPath = join(configDir, 'history.json');
+    writeFileSync(configPath, JSON.stringify({
+      provider: 'cloudflare',
+      latencySamples: 1,
+      uploadSizeMB: 0.0001,
+      historyFile: historyPath,
+    }));
+
+    try {
+      const result = await runCli(['--watch', '10'], {
+        NETBLIP_CONFIG: configPath,
+        NETBLIP_PROVIDER: 'cloudflare',
+        NETBLIP_HISTORY_FILE: '',
+        NETBLIP_TEST_FAST_TIMERS: '1',
+        NETBLIP_TEST_HIDE_DEFAULT_HISTORY: '1',
+        NETBLIP_TEST_STOP_AFTER_UPLOADS: '5',
+      });
+
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain('Last 5 runs avg');
+    } finally {
+      rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+});

@@ -37,8 +37,9 @@ export async function speedtest(opts = {}) {
   const downloadUrl = config.downloadUrl ?? providerUrls.downloadUrl;
   const uploadUrl   = config.uploadUrl   ?? providerUrls.uploadUrl;
   const uploadNote  = providerUrls._uploadNote ?? null;
+  const actualProvider = providerUrls.provider ?? provider;
 
-  const notify = (stage) => onProgress?.({ stage, provider });
+  const notify = (stage) => onProgress?.({ stage, provider: actualProvider });
 
   notify('latency');
   const latency = await measureLatency(latencyUrl, latencySamples);
@@ -49,7 +50,7 @@ export async function speedtest(opts = {}) {
   notify('upload');
   const upload = await measureUpload(uploadUrl, uploadSizeMB);
 
-  const result = { download, upload, latency, unit: 'Mbps', provider };
+  const result = { download, upload, latency, unit: 'Mbps', provider: actualProvider };
   if (uploadNote) result._uploadNote = uploadNote;
 
   if (saveHistory) {

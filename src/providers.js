@@ -18,6 +18,7 @@ import { join } from 'path';
 import { homedir } from 'os';
 
 const CLOUDFLARE = {
+  provider:    'cloudflare',
   latencyUrl:  'https://speed.cloudflare.com/__down?bytes=0',
   downloadUrl: 'https://speed.cloudflare.com/__down?bytes=25000000',
   uploadUrl:   'https://speed.cloudflare.com/__up',
@@ -184,6 +185,7 @@ async function resolveFast() {
   const latencyUrl  = buildLatencyUrl(downloadUrl);
 
   return {
+    provider: 'fast',
     latencyUrl,
     downloadUrl,
     uploadUrl: CLOUDFLARE.uploadUrl,
@@ -203,6 +205,9 @@ async function pickBestTarget(targets) {
         headers: { Range: 'bytes=0-0' },
         cache: 'no-store',
       });
+      if (!res.ok) {
+        throw new Error(`target probe failed: ${res.status}`);
+      }
       // drain the tiny body
       await res.arrayBuffer();
       return { url: t.url, ms: performance.now() - start };
@@ -238,7 +243,7 @@ function buildLatencyUrl(downloadUrl) {
  * Resolve provider URLs by name.
  *
  * @param {string} [name='cloudflare'] - Provider name: 'cloudflare' | 'fast'
- * @returns {Promise<{ latencyUrl: string, downloadUrl: string, uploadUrl: string, _uploadNote?: string }>}
+ * @returns {Promise<{ provider: string, latencyUrl: string, downloadUrl: string, uploadUrl: string, _uploadNote?: string }>}
  */
 export async function resolveProvider(name = 'cloudflare') {
   switch (name.toLowerCase()) {
