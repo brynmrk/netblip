@@ -7,6 +7,11 @@
   "exports": {
     ".": "./src/index.js"
   },
+  "files": [
+    "bin/",
+    "src/",
+    "netblip.config.example.json"
+  ],
   "bin": {
     "netblip": "bin/cli.js"
   },
