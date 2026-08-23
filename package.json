@@ -1,6 +1,6 @@
 {
   "name": "netblip",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Measure your internet speed — download, upload, and latency from the terminal.",
   "type": "module",
   "main": "./src/index.js",
@@ -33,6 +33,14 @@
     "cli"
   ],
   "author": "bryanmarkf",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brynmrk/netblip.git"
+  },
+  "homepage": "https://github.com/brynmrk/netblip#readme",
+  "bugs": {
+    "url": "https://github.com/brynmrk/netblip/issues"
+  },
   "license": "MIT",
   "devDependencies": {
     "jest": "^30.3.0"
