@@ -1,7 +1,7 @@
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 
 const testDir = dirname(fileURLToPath(import.meta.url));
@@ -51,6 +51,29 @@ function runCli(args = [], env = {}) {
 }
 
 describe('netblip CLI', () => {
+  it('preserves the executable bit and can be invoked directly', () => {
+    expect(statSync(cliPath).mode & 0o111).not.toBe(0);
+
+    const configDir = mkdtempSync(join(tmpdir(), 'netblip-executable-test-'));
+    const configPath = join(configDir, 'netblip.config.json');
+    writeFileSync(configPath, '{}');
+
+    try {
+      const result = spawnSync(cliPath, ['--help'], {
+        cwd: repoDir,
+        encoding: 'utf8',
+        timeout: 3000,
+        env: { ...process.env, NETBLIP_CONFIG: configPath },
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('netblip — internet speed test');
+    } finally {
+      rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+
   it('labels the provider selected through environment configuration', async () => {
     const result = await runCli([], {
       NETBLIP_PROVIDER: 'fast',
