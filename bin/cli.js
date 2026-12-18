@@ -3,6 +3,7 @@ import { speedtest, loadHistory, computeTrends } from '../src/index.js';
 import { getHistoryPath } from '../src/history.js';
 import { PROVIDERS } from '../src/providers.js';
 import { resolveConfig } from '../src/config.js';
+import { existsSync, writeFileSync } from 'fs';
 
 const args = process.argv.slice(2);
 
@@ -24,6 +25,7 @@ const flags = {
   alertBelow: getFlag('--alert-below') ? parseFloat(getFlag('--alert-below')) : null,
 };
 const cliConfig = resolveConfig(flags.provider ? { provider: flags.provider } : {});
+const historyPath = getHistoryPath(cliConfig.historyFile);
 
 if (flags.help) {
   console.log(`
@@ -59,8 +61,7 @@ if (flags.help) {
 
 // --- Show history/trends ---
 if (flags.history) {
-  const histPath = getHistoryPath(null);
-  const history = loadHistory(histPath);
+  const history = loadHistory(historyPath);
 
   if (history.length === 0) {
     console.log('\n  No history yet. Run with --save to start tracking.\n');
@@ -90,10 +91,9 @@ if (flags.history) {
 
 // --- Clear history ---
 if (flags.clear) {
-  const { writeFileSync } = await import('fs');
-  const histPath = getHistoryPath(null);
-  writeFileSync(histPath, '[]', 'utf8');
-  console.log(`\n  ✅ History cleared: ${histPath}\n`);
+  // Clearing history before the first saved run must succeed without creating a file.
+  if (existsSync(historyPath)) writeFileSync(historyPath, '[]', 'utf8');
+  console.log(`\n  ✅ History cleared: ${historyPath}\n`);
   process.exit(0);
 }
 
@@ -154,8 +154,7 @@ if (flags.watch) {
 
       // Show mini running summary every 5 runs
       if (runCount % 5 === 0) {
-        const histPath = getHistoryPath(cliConfig.historyFile);
-        const history = loadHistory(histPath);
+        const history = loadHistory(historyPath);
         if (history.length >= 5) {
           const recent = history.slice(-5);
           const avgDown = (recent.reduce((s, e) => s + e.download, 0) / recent.length).toFixed(1);
@@ -219,7 +218,7 @@ function progress({ stage }) {
 try {
   const result = await speedtest({
     onProgress: progress,
-    saveHistory: flags.save,
+    ...(flags.save ? { saveHistory: true } : {}),
     ...(flags.provider ? { provider: flags.provider } : {}),
   });
 
@@ -234,9 +233,8 @@ try {
     console.log(`\n  ℹ️  ${result._uploadNote}`);
   }
 
-  if (flags.save) {
-    const histPath = getHistoryPath(null);
-    console.log(`\n  💾 Saved to ${histPath}`);
+  if (flags.save || cliConfig.saveHistory) {
+    console.log(`\n  💾 Saved to ${historyPath}`);
   }
 
   console.log();
