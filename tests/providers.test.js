@@ -75,6 +75,38 @@ describe('resolveProvider', () => {
     expect(provider.downloadUrl).toBe('https://good.nflxvideo.net/file');
   });
 
+  it('times out if Fast.com response body never settles', async () => {
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      text: () => new Promise(() => {}),
+    }));
+
+    const { resolveProvider } = await import('../src/providers.js');
+    await expect(resolveProvider('fast', { timeoutMs: 15 }))
+      .rejects.toMatchObject({ code: 'NETBLIP_TIMEOUT', stage: 'provider' });
+    expect(global.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+
+  it('does not fall back to Cloudflare after explicit provider cancellation', async () => {
+    const controller = new AbortController();
+    global.fetch = jest.fn(() => new Promise(() => {}));
+
+    const { resolveProvider } = await import('../src/providers.js');
+    const request = resolveProvider('fast', {
+      signal: controller.signal,
+      timeoutMs: 1000,
+    });
+    // Let the provider stage enter its first fetch before aborting it.
+    await Promise.resolve();
+    controller.abort();
+
+    await expect(request).rejects.toMatchObject({
+      code: 'NETBLIP_ABORTED',
+      stage: 'provider',
+    });
+  });
+
   it('reports Cloudflare when a Fast test falls back completely', async () => {
     global.fetch = jest.fn(async (url) => {
       const href = String(url);

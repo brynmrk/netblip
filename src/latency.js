@@ -9,6 +9,8 @@
  *   - All others: HEAD request (no body transfer)
  */
 
+import { withNetworkTimeout } from './network.js';
+
 const RANGE_PROBE_HOSTS = ['nflxvideo.net'];
 
 function needsRangeProbe(url) {
@@ -20,18 +22,19 @@ function needsRangeProbe(url) {
   }
 }
 
-async function probe(url, useRange) {
+async function probe(url, useRange, signal) {
   if (useRange) {
     const res = await fetch(url, {
       method: 'GET',
       headers: { Range: 'bytes=0-0' },
       cache: 'no-store',
+      signal,
     });
     if (!res.ok) throw new Error(`Latency probe failed: ${res.status}`);
     // Drain the 1-byte body to get an accurate round-trip time
     await res.arrayBuffer();
   } else {
-    const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+    const res = await fetch(url, { method: 'HEAD', cache: 'no-store', signal });
     if (!res.ok) throw new Error(`Latency probe failed: ${res.status}`);
   }
 }
@@ -43,32 +46,35 @@ async function probe(url, useRange) {
  * @param {number} [samples=5]
  * @returns {Promise<{ avg: number, min: number, max: number, jitter: number }>}
  */
-export async function measureLatency(url, samples = 5) {
-  const useRange = needsRangeProbe(url);
-  const times = [];
+export async function measureLatency(url, samples = 5, options = {}) {
+  return withNetworkTimeout('latency', async (signal) => {
+    const useRange = needsRangeProbe(url);
+    const times = [];
 
-  for (let i = 0; i < samples; i++) {
-    const start = performance.now();
-    try {
-      await probe(url, useRange);
-      times.push(performance.now() - start);
-    } catch {
-      // Exclude failed requests from latency statistics.
+    for (let i = 0; i < samples; i++) {
+      const start = performance.now();
+      try {
+        await probe(url, useRange, signal);
+        signal.throwIfAborted();
+        times.push(performance.now() - start);
+      } catch (err) {
+        // Do not convert cancellation into an ordinary failed probe.
+        if (signal.aborted) throw err;
+      }
     }
-  }
 
-  if (times.length === 0) throw new Error('All latency probes failed');
+    if (times.length === 0) throw new Error('All latency probes failed');
 
-  const avg = times.reduce((a, b) => a + b, 0) / times.length;
-  const min = Math.min(...times);
-  const max = Math.max(...times);
-  // Jitter = mean absolute deviation from avg
-  const jitter = times.reduce((a, b) => a + Math.abs(b - avg), 0) / times.length;
+    const avg = times.reduce((a, b) => a + b, 0) / times.length;
+    const min = Math.min(...times);
+    const max = Math.max(...times);
+    const jitter = times.reduce((a, b) => a + Math.abs(b - avg), 0) / times.length;
 
-  return {
-    avg: Math.round(avg),
-    min: Math.round(min),
-    max: Math.round(max),
-    jitter: Math.round(jitter),
-  };
+    return {
+      avg: Math.round(avg),
+      min: Math.round(min),
+      max: Math.round(max),
+      jitter: Math.round(jitter),
+    };
+  }, { timeoutMs: options.timeoutMs ?? 15_000, signal: options.signal });
 }
