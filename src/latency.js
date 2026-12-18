@@ -27,10 +27,12 @@ async function probe(url, useRange) {
       headers: { Range: 'bytes=0-0' },
       cache: 'no-store',
     });
+    if (!res.ok) throw new Error(`Latency probe failed: ${res.status}`);
     // Drain the 1-byte body to get an accurate round-trip time
     await res.arrayBuffer();
   } else {
-    await fetch(url, { method: 'HEAD', cache: 'no-store' });
+    const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+    if (!res.ok) throw new Error(`Latency probe failed: ${res.status}`);
   }
 }
 
@@ -49,10 +51,10 @@ export async function measureLatency(url, samples = 5) {
     const start = performance.now();
     try {
       await probe(url, useRange);
+      times.push(performance.now() - start);
     } catch {
-      // ignore individual failures — they'll show as gaps in stats
+      // Exclude failed requests from latency statistics.
     }
-    times.push(performance.now() - start);
   }
 
   if (times.length === 0) throw new Error('All latency probes failed');

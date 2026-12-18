@@ -27,12 +27,11 @@ describe('measureUpload', () => {
     expect(result).toBeCloseTo(20.97, 1);
   });
 
-  it('accepts 413 (payload too large) as a valid response', async () => {
+  it('rejects 413 (payload too large) instead of reporting inflated Mbps', async () => {
     performance.now.mockReturnValueOnce(0).mockReturnValueOnce(1000);
     mockFetch.mockResolvedValue({ ok: false, status: 413 });
 
-    // Should not throw
-    await expect(measureUpload('https://example.com/upload', 1)).resolves.toBeGreaterThan(0);
+    await expect(measureUpload('https://example.com/upload', 1)).rejects.toThrow('413');
   });
 
   it('throws on unexpected non-ok response', async () => {
