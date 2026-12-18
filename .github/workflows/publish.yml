@@ -1,0 +1,84 @@
+# npm publishing uses short-lived GitHub OIDC credentials (no npm token).
+# Configure npmjs.com package netblip → Trusted Publisher → GitHub Actions:
+# owner brynmrk, repository netblip, workflow publish.yml, allow npm publish.
+name: Publish npm
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing GitHub release tag to publish
+        required: true
+        type: string
+        default: v0.2.2
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netblip-npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'brynmrk/netblip' && (github.event_name == 'release' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Determine release tag
+        id: version
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          TAG="${RELEASE_TAG:-$INPUT_TAG}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release tag: $TAG"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Check out the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.version.outputs.tag }}
+          persist-credentials: false
+      - name: Verify GitHub release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: gh release view "$RELEASE_TAG" >/dev/null
+      - name: Set up Node.js for npm OIDC
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - name: Check package and npm versions
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node -e "const pkg = require('./package.json'); const lock = require('./package-lock.json'); if (pkg.name !== 'netblip' || pkg.version !== process.env.RELEASE_VERSION || lock.version !== pkg.version || lock.packages[''].version !== pkg.version) process.exit(1)"
+          npm --version
+          node -e "const [major, minor, patch] = require('child_process').execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim().split('.').map(Number); if (major < 11 || (major === 11 && (minor < 5 || (minor === 5 && patch < 1)))) { console.error('npm >= 11.5.1 is required for Trusted Publishing'); process.exit(1) }"
+      - name: Install dependencies
+        run: npm ci
+      - name: Run tests
+        run: npm test
+      - name: Inspect package contents
+        run: npm pack --dry-run
+      - name: Publish to npm via Trusted Publishing
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if npm view "netblip@$RELEASE_VERSION" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "netblip@$RELEASE_VERSION is already published; skipping."
+            exit 0
+          fi
+          # npm obtains a short-lived OIDC token; provenance is automatic.
+          npm publish --access public
