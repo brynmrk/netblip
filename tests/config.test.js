@@ -41,6 +41,53 @@ describe('resolveConfig', () => {
     });
   });
 
+  it.each([
+    ['latencySamples', 0],
+    ['latencySamples', 101],
+    ['latencySamples', 1.5],
+    ['latencySamples', NaN],
+    ['uploadSizeMB', 0],
+    ['uploadSizeMB', -1],
+    ['uploadSizeMB', Infinity],
+    ['uploadSizeMB', 101],
+    ['downloadTimeoutMs', 0],
+    ['latencyTimeoutMs', 300_001],
+    ['providerTimeoutMs', 1.5],
+    ['uploadTimeoutMs', NaN],
+  ])('rejects invalid numeric option %s=%s', (name, value) => {
+    expect(() => resolveConfig({ [name]: value })).toThrow(name);
+  });
+
+  it.each([
+    ['provider', 'unsupported'],
+    ['provider', 42],
+    ['downloadUrl', 'file:///tmp/data'],
+    ['latencyUrl', 'not a url'],
+    ['uploadUrl', 'ftp://example.com'],
+    ['saveHistory', 'true'],
+    ['historyFile', ''],
+    ['onProgress', 'not a callback'],
+  ])('rejects invalid option %s', (name, value) => {
+    expect(() => resolveConfig({ [name]: value })).toThrow(name);
+  });
+
+  it('accepts valid boundary values and HTTP endpoint overrides', () => {
+    expect(resolveConfig({
+      latencySamples: 100,
+      uploadSizeMB: 100,
+      latencyTimeoutMs: 300_000,
+      provider: 'FAST',
+      downloadUrl: 'http://localhost:8080/download',
+    })).toMatchObject({
+      latencySamples: 100, uploadSizeMB: 100, provider: 'FAST',
+    });
+  });
+
+  it('rejects invalid environment overrides', () => {
+    process.env.NETBLIP_UPLOAD_SIZE_MB = 'not-a-number';
+    expect(() => resolveConfig()).toThrow('uploadSizeMB');
+  });
+
   it('runtime opts override defaults', () => {
     const config = resolveConfig({ latencySamples: 10 });
     expect(config.latencySamples).toBe(10);
