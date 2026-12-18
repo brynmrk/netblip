@@ -1,29 +1,8 @@
 # netblip 🧩
 
-> Measure your internet speed — download, upload, and latency — from Node.js or the terminal.
+> A lightweight Node.js CLI and library for measuring internet download speed, upload speed, and HTTP latency.
 
-## Why netblip?
-
-Most speed test packages are either too heavy, lock you into an account, or only give you one number. netblip is different:
-
-| | netblip | speedtest-net | fast-cli |
-|---|---|---|---|
-| No API key / account | ✅ | ❌ requires registration | ✅ |
-| Download + Upload + Latency | ✅ | ✅ | ❌ download only |
-| Programmatic API | ✅ | ✅ | ❌ |
-| History & trends | ✅ | ❌ | ❌ |
-| Watch mode + alerts | ✅ | ❌ | ❌ |
-| Multiple providers | ✅ Cloudflare + Netflix | ❌ Ookla only | ❌ Netflix only |
-| Zero runtime dependencies | ✅ | ❌ | ❌ |
-| ESM-native | ✅ | ❌ | ❌ |
-
-**Zero dependencies** — nothing to audit, nothing to break. Pure Node.js with no `node_modules` bloat at runtime.
-
-**No account, no tracking** — hits Cloudflare and Netflix CDN endpoints directly. No data sent to third-party analytics services.
-
-**Built for developers** — clean programmatic API, `saveHistory`/`loadHistory`/`computeTrends` all exported, works great in scripts, CI checks, and monitoring setups.
-
-**ISP watchdog ready** — `--watch` mode with `--alert-below` lets you keep a terminal open and get instant alerts when your connection degrades. Pair with `--save` to build a long-term trend history.
+**Zero runtime dependencies.** No API key or account is required for the built-in measurement providers. NetBlip makes requests to those providers; they can observe normal request information such as your IP address. NetBlip does not include a separate analytics/telemetry service.
 
 ## Install
 
@@ -31,163 +10,175 @@ Most speed test packages are either too heavy, lock you into an account, or only
 npm install netblip
 ```
 
-## CLI
+Run without installing globally:
 
 ```bash
 npx netblip
 ```
 
-Output:
+The automated test suite runs on **Node.js 22**. Node.js 18 compatibility is currently being tracked in [issue #1](https://github.com/brynmrk/netblip/issues/1).
+
+## CLI
+
+```bash
+npx netblip                           # Run a complete test
+npx netblip --provider fast           # Netflix CDN for download/latency
+npx netblip --provider cloudflare     # Cloudflare (default)
+npx netblip --save                    # Save the result
+npx netblip --history                 # View stored results and trends
+npx netblip --clear                   # Clear stored results
+npx netblip --watch                   # Test every 60 seconds
+npx netblip --watch 30                # Test every 30 seconds (minimum 10)
+npx netblip --watch --alert-below 10  # Alert if download is below 10 Mbps
+npx netblip --help
 ```
-  netblip — internet speed test
+
+Sample output (illustrative, not a benchmark):
+
+```text
+  netblip — internet speed test  [Cloudflare]
 
   📥 Download : 94.2 Mbps
   📤 Upload   : 23.1 Mbps
   🏓 Latency  : 12ms  (min 9ms / max 18ms / jitter 2ms)
 ```
+
+The **latency measurement is an HTTP request round-trip time**, not an ICMP ping. Results depend on the selected CDN, connection conditions, protocol overhead, and server behavior. Download and upload measurements currently use one fixed-size request each; they are not adaptive multi-stream benchmarks.
+
+### Providers
+
+| Provider | Download | Upload | Latency | Notes |
+| --- | --- | --- | --- | --- |
+| Cloudflare (default) | Cloudflare | Cloudflare | Cloudflare | Uses `speed.cloudflare.com` endpoints |
+| `fast` | Netflix CDN | **Cloudflare** | Netflix CDN | Fast.com CDN discovery depends on a token extracted from Fast.com's app; failures may trigger a full Cloudflare fallback |
+
+When Fast.com is selected, **download and upload may be measured against different networks**. NetBlip reports the resolved provider and includes an informational upload note when applicable. Fast.com token handling is being improved in [issue #9](https://github.com/brynmrk/netblip/issues/9).
 
 ## Programmatic API
 
 ```js
-import { speedtest } from 'netblip';
+import { speedtest, loadHistory, computeTrends } from 'netblip'
 
-const result = await speedtest();
-console.log(result);
+const result = await speedtest({
+  provider: 'cloudflare',
+  latencySamples: 5,
+  uploadSizeMB: 10,
+  onProgress: ({ stage, provider }) => console.log(stage, provider)
+})
+
+console.log(result)
 // {
 //   download: 94.2,
 //   upload: 23.1,
 //   latency: { avg: 12, min: 9, max: 18, jitter: 2 },
-//   unit: 'Mbps'
+//   unit: 'Mbps',
+//   provider: 'cloudflare'
 // }
 ```
+
+Numbers are examples. `download` and `upload` are in Mbps; latency values are in milliseconds. Individual measurement functions and `saveResult` are **not exported** from the package root at this time; `saveHistory` is an option to `speedtest()`, not an exported function.
 
 ### Options
 
+| Option | Default | Description |
+| --- | --- | --- |
+| `provider` | `cloudflare` | `cloudflare` or `fast` |
+| `latencyUrl`, `downloadUrl`, `uploadUrl` | Provider URLs | HTTP(S) endpoint overrides |
+| `latencySamples` | `5` | HTTP latency requests; integer 1–100 |
+| `uploadSizeMB` | `10` | Upload payload size in MiB; 1 byte–100 MiB |
+| `providerTimeoutMs` | `15000` | Provider discovery deadline |
+| `latencyTimeoutMs` | `15000` | Deadline for the **entire** latency batch |
+| `downloadTimeoutMs` | `60000` | Download deadline including response body |
+| `uploadTimeoutMs` | `60000` | Upload deadline |
+| `signal` | — | Caller-provided `AbortSignal` |
+| `saveHistory` | `false` | Persist successful results |
+| `historyFile` | `~/.netblip/history.json` | History file override |
+| `onProgress` | — | Callback receiving `{ stage, provider }` |
+
+The four deadline options must be integer milliseconds between **1 and 300,000**. Invalid configurations are rejected before a test begins.
+
+### Cancellation
+
 ```js
-const result = await speedtest({
-  latencyUrl:    'https://speed.cloudflare.com/__down?bytes=0',
-  downloadUrl:   'https://speed.cloudflare.com/__down?bytes=25000000',
-  uploadUrl:     'https://speed.cloudflare.com/__up',
-  latencySamples: 5,     // number of ping probes
-  uploadSizeMB:   10,    // payload size for upload test
-  onProgress: ({ stage }) => console.log('Testing:', stage),
-});
-```
+import { speedtest } from 'netblip'
 
-### Network deadlines and cancellation
+const controller = new AbortController()
 
-Each network stage has a configurable deadline (milliseconds): provider discovery and
-latency default to 15 seconds; download and upload default to 60 seconds.
-Timeouts include response body reads, not only response headers. An external
-`AbortSignal` cancels the entire test:
-
-```js
-const controller = new AbortController();
-
+// Example: cancel from an event handler elsewhere by calling controller.abort().
 const result = await speedtest({
   signal: controller.signal,
-  providerTimeoutMs: 15000,
-  latencyTimeoutMs: 15000,
-  downloadTimeoutMs: 60000,
-  uploadTimeoutMs: 60000,
-});
-
-// Call controller.abort() from another task to stop in-flight requests.
+  downloadTimeoutMs: 30_000,
+  uploadTimeoutMs: 30_000
+})
 ```
 
-Set `NETBLIP_PROVIDER_TIMEOUT_MS`, `NETBLIP_LATENCY_TIMEOUT_MS`,
-`NETBLIP_DOWNLOAD_TIMEOUT_MS` or `NETBLIP_UPLOAD_TIMEOUT_MS`
-in the environment, or use the equivalent config file keys. Failures have
-`code: 'NETBLIP_TIMEOUT'` or `code: 'NETBLIP_ABORTED'` and a `stage` field.
-The deadline for latency applies to the **entire sample batch**.
+A deadline produces an error with `code: 'NETBLIP_TIMEOUT'`; caller cancellation produces `code: 'NETBLIP_ABORTED'`. Both include a `stage` field. NetBlip aborts the underlying fetch where supported; a non-cooperative transport cannot always be forcibly terminated.
 
-### Configuration limits
+### Configuration
 
-Invalid values fail before any network measurements. `latencySamples` must
-be an integer from 1 to 100; `uploadSizeMB` must represent 1 byte to 100 MiB.
-Network stage timeouts accept integer milliseconds between 1 and 300,000.
-All URL overrides must use HTTP or HTTPS.
+Configuration precedence, from lowest to highest:
 
-## Endpoints
+```text
+built-in defaults → config file → environment variables → speedtest(options)
+```
 
-Uses [Cloudflare Speed Test](https://speed.cloudflare.com) endpoints by default — no API key needed, no account required.
+NetBlip checks `NETBLIP_CONFIG` first, then `./netblip.config.json`, then `~/.netbliprc`. If no file is available, built-in defaults apply. See [netblip.config.example.json](./netblip.config.example.json) for a starting point.
 
-## Watch Mode
-
-Monitor your connection continuously with `--watch`:
+Useful environment variables:
 
 ```bash
-# Run every 60 seconds (default)
-npx netblip --watch
-
-# Run every 30 seconds
-npx netblip --watch 30
-
-# Alert when download drops below 10 Mbps
-npx netblip --watch --alert-below 10
-
-# Combine with a provider
-npx netblip --watch 60 --provider fast
+NETBLIP_PROVIDER=cloudflare
+NETBLIP_LATENCY_SAMPLES=5
+NETBLIP_UPLOAD_SIZE_MB=10
+NETBLIP_PROVIDER_TIMEOUT_MS=15000
+NETBLIP_LATENCY_TIMEOUT_MS=15000
+NETBLIP_DOWNLOAD_TIMEOUT_MS=60000
+NETBLIP_UPLOAD_TIMEOUT_MS=60000
+NETBLIP_SAVE_HISTORY=1
+NETBLIP_HISTORY_FILE=/path/to/history.json
 ```
 
-Output:
-```
-  netblip — watch mode  [Cloudflare]
-  Interval : 60s
-  Press Ctrl+C to stop
+You can also override individual endpoints with `NETBLIP_LATENCY_URL`, `NETBLIP_DOWNLOAD_URL`, and `NETBLIP_UPLOAD_URL`. Only HTTP and HTTPS URLs are accepted.
 
-  ─── Run #1  09:00:01 ───
-  📥 Download : 94.2 Mbps
-  📤 Upload   : 23.1 Mbps
-  🏓 Latency  : 12ms  (min 9ms / max 18ms / jitter 2ms)
+## History and trends
 
-  ⏱  Next run in 57s... (Ctrl+C to stop)
-```
-
-Every 5 runs a rolling summary is printed:
-```
-  📊 Last 5 runs avg: ↓ 91.4 Mbps  ↑ 22.8 Mbps  ◉ 13ms
-     Trends: ↓ 📈  ↑ ➡️   ◉ 📈
-```
-
-Watch mode always saves results to history.
-
-## History & Trends
-
-By default results are **not saved**. Opt in with `--save` or `saveHistory: true`:
+Results are **not saved by default** during a one-off test. Enable history with `--save`, `saveHistory: true`, `NETBLIP_SAVE_HISTORY=1`, or the corresponding config-file setting.
 
 ```bash
-# Run and save
 npx netblip --save
-
-# View trends across all saved runs
 npx netblip --history
-
-# Clear all history
 npx netblip --clear
 ```
 
-Programmatic:
 ```js
-import { speedtest, loadHistory, computeTrends } from 'netblip';
+import { speedtest, loadHistory, computeTrends } from 'netblip'
 
-// Save this run
-await speedtest({ saveHistory: true });
-
-// Analyse stored history
-const history = loadHistory();
-const trends = computeTrends(history);
-// {
-//   count: 12,
-//   download: { avg: 94.1, min: 80, max: 110, trend: 'stable' },
-//   upload:   { avg: 22.3, min: 18, max: 28,  trend: 'improving' },
-//   latency:  { avg: 13,   min: 9,  max: 22,  trend: 'stable' },
-// }
+await speedtest({ saveHistory: true })
+const history = loadHistory()
+const trends = computeTrends(history)
 ```
 
-History is stored at `~/.netblip/history.json` by default.
-Override with `NETBLIP_HISTORY_FILE` env var or `historyFile` config key.
+History is stored as JSON at `~/.netblip/history.json`, unless `historyFile` or `NETBLIP_HISTORY_FILE` overrides it. The CLI honors that same path for `--history` and `--clear`. Clearing a history file that does not yet exist succeeds without creating one.
+
+### Watch mode
+
+```bash
+npx netblip --watch 60 --alert-below 10
+```
+
+Watch mode runs the full test repeatedly, **always saves successful results**, and reports a rolling summary every five runs. Watch intervals have a 10-second minimum.
+
+**Bandwidth warning:** Each default successful Cloudflare run transfers approximately **25 MB down and 10 MiB up**, excluding overhead. At a 60-second interval, this can exceed **50 GB per day**. Use a longer interval on metered connections.
+
+## Development
+
+```bash
+npm ci
+npm test
+```
+
+GitHub Actions runs the Jest suite on Node.js 22. Tests use mocked network responses; passing unit tests are not a guarantee of real-world throughput accuracy.
 
 ## License
 
-MIT
+MIT. See the `license` field in [package.json](./package.json).
