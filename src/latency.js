@@ -11,12 +11,14 @@
 
 import { withNetworkTimeout } from './network.js';
 
+import { consumeOneByteRange } from './range.js';
+
 const RANGE_PROBE_HOSTS = ['nflxvideo.net'];
 
 function needsRangeProbe(url) {
   try {
     const host = new URL(url).hostname;
-    return RANGE_PROBE_HOSTS.some(h => host.endsWith(h));
+    return RANGE_PROBE_HOSTS.some(h => host === h || host.endsWith(`.${h}`));
   } catch {
     return false;
   }
@@ -31,8 +33,7 @@ async function probe(url, useRange, signal) {
       signal,
     });
     if (!res.ok) throw new Error(`Latency probe failed: ${res.status}`);
-    // Drain the 1-byte body to get an accurate round-trip time
-    await res.arrayBuffer();
+    await consumeOneByteRange(res, signal);
   } else {
     const res = await fetch(url, { method: 'HEAD', cache: 'no-store', signal });
     if (!res.ok) throw new Error(`Latency probe failed: ${res.status}`);

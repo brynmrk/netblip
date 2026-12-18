@@ -107,6 +107,30 @@ describe('resolveProvider', () => {
     });
   });
 
+  it('falls back rather than selecting a CDN that ignores the Range header', async () => {
+    const drain = jest.fn();
+    global.fetch = jest.fn(async (url) => {
+      const href = String(url);
+      if (href === 'https://fast.com/') return {
+        ok: true, text: async () => '<script src="/app-abc123.js"></script>',
+      };
+      if (href === 'https://fast.com/app-abc123.js') return {
+        ok: true, text: async () => 'token: "token123"',
+      };
+      if (href.startsWith('https://api.fast.com/')) return {
+        ok: true, json: async () => ({ targets: [{ url: 'https://bad.nflxvideo.net/file' }] }),
+      };
+      return { ok: true, status: 200, arrayBuffer: drain };
+    });
+
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { resolveProvider } = await import('../src/providers.js');
+    const provider = await resolveProvider('fast');
+    expect(provider.provider).toBe('cloudflare');
+    expect(provider._providerFallback).toBe(true);
+    expect(drain).not.toHaveBeenCalled();
+  });
+
   it('reports Cloudflare when a Fast test falls back completely', async () => {
     global.fetch = jest.fn(async (url) => {
       const href = String(url);
