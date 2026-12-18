@@ -74,6 +74,33 @@ const result = await speedtest({
 });
 ```
 
+### Network deadlines and cancellation
+
+Each network stage has a configurable deadline (milliseconds): provider discovery and
+latency default to 15 seconds; download and upload default to 60 seconds.
+Timeouts include response body reads, not only response headers. An external
+`AbortSignal` cancels the entire test:
+
+```js
+const controller = new AbortController();
+
+const result = await speedtest({
+  signal: controller.signal,
+  providerTimeoutMs: 15000,
+  latencyTimeoutMs: 15000,
+  downloadTimeoutMs: 60000,
+  uploadTimeoutMs: 60000,
+});
+
+// Call controller.abort() from another task to stop in-flight requests.
+```
+
+Set `NETBLIP_PROVIDER_TIMEOUT_MS`, `NETBLIP_LATENCY_TIMEOUT_MS`,
+`NETBLIP_DOWNLOAD_TIMEOUT_MS` or `NETBLIP_UPLOAD_TIMEOUT_MS`
+in the environment, or use the equivalent config file keys. Failures have
+`code: 'NETBLIP_TIMEOUT'` or `code: 'NETBLIP_ABORTED'` and a `stage` field.
+The deadline for latency applies to the **entire sample batch**.
+
 ## Endpoints
 
 Uses [Cloudflare Speed Test](https://speed.cloudflare.com) endpoints by default — no API key needed, no account required.

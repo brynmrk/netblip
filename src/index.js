@@ -17,6 +17,11 @@ export { loadHistory, computeTrends };
  * @param {string}  [opts.uploadUrl]    - overrides provider upload URL
  * @param {number}  [opts.latencySamples=5]
  * @param {number}  [opts.uploadSizeMB=10]
+ * @param {AbortSignal} [opts.signal] - cancel the entire speed test
+ * @param {number} [opts.providerTimeoutMs=15000]
+ * @param {number} [opts.latencyTimeoutMs=15000]
+ * @param {number} [opts.downloadTimeoutMs=60000]
+ * @param {number} [opts.uploadTimeoutMs=60000]
  * @param {function} [opts.onProgress]  called with { stage: 'latency'|'download'|'upload', provider?: string }
  * @returns {Promise<NetblipResult>}
  */
@@ -26,13 +31,18 @@ export async function speedtest(opts = {}) {
     provider,
     latencySamples,
     uploadSizeMB,
+    signal,
+    providerTimeoutMs,
+    latencyTimeoutMs,
+    downloadTimeoutMs,
+    uploadTimeoutMs,
     saveHistory,
     historyFile,
     onProgress,
   } = config;
 
   // Resolve provider URLs, then let explicit URL overrides win
-  const providerUrls = await resolveProvider(provider);
+  const providerUrls = await resolveProvider(provider, { signal, timeoutMs: providerTimeoutMs });
   const latencyUrl  = config.latencyUrl  ?? providerUrls.latencyUrl;
   const downloadUrl = config.downloadUrl ?? providerUrls.downloadUrl;
   const uploadUrl   = config.uploadUrl   ?? providerUrls.uploadUrl;
@@ -42,13 +52,13 @@ export async function speedtest(opts = {}) {
   const notify = (stage) => onProgress?.({ stage, provider: actualProvider });
 
   notify('latency');
-  const latency = await measureLatency(latencyUrl, latencySamples);
+  const latency = await measureLatency(latencyUrl, latencySamples, { signal, timeoutMs: latencyTimeoutMs });
 
   notify('download');
-  const download = await measureDownload(downloadUrl);
+  const download = await measureDownload(downloadUrl, { signal, timeoutMs: downloadTimeoutMs });
 
   notify('upload');
-  const upload = await measureUpload(uploadUrl, uploadSizeMB);
+  const upload = await measureUpload(uploadUrl, uploadSizeMB, { signal, timeoutMs: uploadTimeoutMs });
 
   const result = { download, upload, latency, unit: 'Mbps', provider: actualProvider };
   if (uploadNote) result._uploadNote = uploadNote;

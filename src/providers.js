@@ -16,6 +16,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
+import { withNetworkTimeout, NetworkAbortError } from './network.js';
 
 const CLOUDFLARE = {
   provider:    'cloudflare',
@@ -72,8 +73,8 @@ function writeTokenCache(token) {
  * Scrape the fast.com API token from their app bundle.
  * Returns the token string, or throws on failure.
  */
-async function scrapeToken() {
-  const html = await fetch('https://fast.com/', { cache: 'no-store' }).then(r => {
+async function scrapeToken(signal) {
+  const html = await fetch('https://fast.com/', { cache: 'no-store', signal }).then(r => {
     if (!r.ok) throw new Error(`fast.com homepage returned ${r.status}`);
     return r.text();
   });
@@ -81,7 +82,7 @@ async function scrapeToken() {
   const scriptMatch = html.match(/src="(\/app-[a-z0-9]+\.js)"/);
   if (!scriptMatch) throw new Error('could not locate app bundle in fast.com homepage');
 
-  const bundle = await fetch(`https://fast.com${scriptMatch[1]}`).then(r => {
+  const bundle = await fetch(`https://fast.com${scriptMatch[1]}`, { signal }).then(r => {
     if (!r.ok) throw new Error(`fast.com bundle returned ${r.status}`);
     return r.text();
   });
@@ -99,17 +100,19 @@ async function scrapeToken() {
  *   3. Stale cache → use with warning
  *   4. All fail → return null (caller falls back to Cloudflare)
  */
-async function resolveToken() {
+async function resolveToken(signal) {
   // 1. Fresh cache
   const fresh = readTokenCache(false);
   if (fresh) return { token: fresh, source: 'cache' };
 
   // 2. Live scrape
   try {
-    const token = await scrapeToken();
+    const token = await scrapeToken(signal);
+    signal.throwIfAborted();
     writeTokenCache(token);
     return { token, source: 'live' };
   } catch (scrapeErr) {
+    signal.throwIfAborted();
     // 3. Stale cache fallback
     const stale = readTokenCache(true);
     if (stale) {
@@ -124,8 +127,9 @@ async function resolveToken() {
  * Use fast.com API to get CDN test targets.
  * Picks the best target (lowest latency via a quick probe of all returned URLs).
  */
-async function resolveFast() {
-  const { token, source, warning } = await resolveToken();
+async function resolveFast(signal) {
+  const { token, source, warning } = await resolveToken(signal);
+  signal.throwIfAborted();
 
   // Full Cloudflare fallback if token is completely unavailable
   if (!token) {
@@ -145,7 +149,7 @@ async function resolveFast() {
   try {
     const data = await fetch(
       `https://api.fast.com/netflix/speedtest/v2?https=true&token=${token}&urlCount=5`,
-      { cache: 'no-store' }
+      { cache: 'no-store', signal }
     ).then(r => {
       if (!r.ok) throw new Error(`fast.com API returned ${r.status}`);
       return r.json();
@@ -154,18 +158,21 @@ async function resolveFast() {
     targets = data?.targets;
     if (!targets?.length) throw new Error('no test servers returned');
   } catch (apiErr) {
+    signal.throwIfAborted();
     // API call failed — if we got here via stale token, try to re-scrape once
     if (source === 'stale') {
       console.warn(`[netblip] ⚠️  fast.com API failed with stale token; retrying with fresh scrape...`);
       try {
-        const freshToken = await scrapeToken();
+        const freshToken = await scrapeToken(signal);
+        signal.throwIfAborted();
         writeTokenCache(freshToken);
         const data = await fetch(
           `https://api.fast.com/netflix/speedtest/v2?https=true&token=${freshToken}&urlCount=5`,
-          { cache: 'no-store' }
+          { cache: 'no-store', signal }
         ).then(r => r.json());
         targets = data?.targets;
       } catch {
+        signal.throwIfAborted();
         // give up
       }
     }
@@ -181,7 +188,7 @@ async function resolveFast() {
   }
 
   // Pick best target: probe all with a 1-byte range request, pick fastest
-  const downloadUrl = await pickBestTarget(targets);
+  const downloadUrl = await pickBestTarget(targets, signal);
   const latencyUrl  = buildLatencyUrl(downloadUrl);
 
   return {
@@ -197,13 +204,14 @@ async function resolveFast() {
  * Probe all CDN targets with a 1-byte range request and return the URL of the fastest.
  * Falls back to the first target if all probes fail.
  */
-async function pickBestTarget(targets) {
+async function pickBestTarget(targets, signal) {
   const results = await Promise.allSettled(
     targets.map(async (t) => {
       const start = performance.now();
       const res = await fetch(t.url, {
         headers: { Range: 'bytes=0-0' },
         cache: 'no-store',
+        signal,
       });
       if (!res.ok) {
         throw new Error(`target probe failed: ${res.status}`);
@@ -214,6 +222,7 @@ async function pickBestTarget(targets) {
     })
   );
 
+  signal.throwIfAborted();
   let best = null;
   for (const r of results) {
     if (r.status === 'fulfilled') {
@@ -245,12 +254,16 @@ function buildLatencyUrl(downloadUrl) {
  * @param {string} [name='cloudflare'] - Provider name: 'cloudflare' | 'fast'
  * @returns {Promise<{ provider: string, latencyUrl: string, downloadUrl: string, uploadUrl: string, _uploadNote?: string }>}
  */
-export async function resolveProvider(name = 'cloudflare') {
+export async function resolveProvider(name = 'cloudflare', options = {}) {
+  if (options.signal?.aborted) throw new NetworkAbortError('provider', options.signal.reason);
   switch (name.toLowerCase()) {
     case 'cloudflare':
       return { ...CLOUDFLARE };
     case 'fast':
-      return resolveFast();
+      return withNetworkTimeout('provider', resolveFast, {
+        signal: options.signal,
+        timeoutMs: options.timeoutMs ?? 15_000,
+      });
     default:
       throw new Error(`[netblip] Unknown provider "${name}". Available: cloudflare, fast`);
   }

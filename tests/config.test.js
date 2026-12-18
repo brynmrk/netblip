@@ -15,12 +15,30 @@ describe('resolveConfig', () => {
     delete process.env.NETBLIP_UPLOAD_URL;
     delete process.env.NETBLIP_LATENCY_SAMPLES;
     delete process.env.NETBLIP_UPLOAD_SIZE_MB;
+    delete process.env.NETBLIP_PROVIDER_TIMEOUT_MS;
+    delete process.env.NETBLIP_LATENCY_TIMEOUT_MS;
+    delete process.env.NETBLIP_DOWNLOAD_TIMEOUT_MS;
+    delete process.env.NETBLIP_UPLOAD_TIMEOUT_MS;
     if (existsSync(tmpConfig)) unlinkSync(tmpConfig);
   });
 
   it('returns built-in defaults when nothing else is set', () => {
     const config = resolveConfig();
     expect(config).toMatchObject(BUILTIN_DEFAULTS);
+  });
+
+  it('loads stage timeout overrides from environment', () => {
+    process.env.NETBLIP_PROVIDER_TIMEOUT_MS = '1000';
+    process.env.NETBLIP_LATENCY_TIMEOUT_MS = '2000';
+    process.env.NETBLIP_DOWNLOAD_TIMEOUT_MS = '3000';
+    process.env.NETBLIP_UPLOAD_TIMEOUT_MS = '4000';
+
+    expect(resolveConfig()).toMatchObject({
+      providerTimeoutMs: 1000,
+      latencyTimeoutMs: 2000,
+      downloadTimeoutMs: 3000,
+      uploadTimeoutMs: 4000,
+    });
   });
 
   it('runtime opts override defaults', () => {
