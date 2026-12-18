@@ -8,7 +8,7 @@ import { saveResult, loadHistory, computeTrends } from './history.js';
 export { loadHistory, computeTrends };
 
 /**
- * Run a full speed test.
+ * Run a speed test, optionally selecting individual measurement stages.
  *
  * @param {object} [opts]
  * @param {string}  [opts.provider='cloudflare']  - 'cloudflare' | 'fast'
@@ -17,6 +17,7 @@ export { loadHistory, computeTrends };
  * @param {string}  [opts.uploadUrl]    - overrides provider upload URL
  * @param {number}  [opts.latencySamples=5]
  * @param {number}  [opts.uploadSizeMB=10]
+ * @param {string[]} [opts.stages=['latency','download','upload']] - measure only selected stages
  * @param {AbortSignal} [opts.signal] - cancel the entire speed test
  * @param {number} [opts.providerTimeoutMs=15000]
  * @param {number} [opts.latencyTimeoutMs=15000]
@@ -31,6 +32,7 @@ export async function speedtest(opts = {}) {
     provider,
     latencySamples,
     uploadSizeMB,
+    stages,
     signal,
     providerTimeoutMs,
     latencyTimeoutMs,
@@ -51,17 +53,30 @@ export async function speedtest(opts = {}) {
 
   const notify = (stage) => onProgress?.({ stage, provider: actualProvider });
 
-  notify('latency');
-  const latency = await measureLatency(latencyUrl, latencySamples, { signal, timeoutMs: latencyTimeoutMs });
+  const measurements = {};
 
-  notify('download');
-  const download = await measureDownload(downloadUrl, { signal, timeoutMs: downloadTimeoutMs });
+  for (const stage of stages) {
+    notify(stage);
+    if (stage === 'latency') {
+      measurements.latency = await measureLatency(latencyUrl, latencySamples, {
+        signal,
+        timeoutMs: latencyTimeoutMs,
+      });
+    } else if (stage === 'download') {
+      measurements.download = await measureDownload(downloadUrl, {
+        signal,
+        timeoutMs: downloadTimeoutMs,
+      });
+    } else {
+      measurements.upload = await measureUpload(uploadUrl, uploadSizeMB, {
+        signal,
+        timeoutMs: uploadTimeoutMs,
+      });
+    }
+  }
 
-  notify('upload');
-  const upload = await measureUpload(uploadUrl, uploadSizeMB, { signal, timeoutMs: uploadTimeoutMs });
-
-  const result = { download, upload, latency, unit: 'Mbps', provider: actualProvider };
-  if (uploadNote) result._uploadNote = uploadNote;
+  const result = { ...measurements, unit: 'Mbps', provider: actualProvider };
+  if (uploadNote && stages.includes('upload')) result._uploadNote = uploadNote;
 
   if (saveHistory) {
     saveResult(result, historyFile);
@@ -72,9 +87,9 @@ export async function speedtest(opts = {}) {
 
 /**
  * @typedef {object} NetblipResult
- * @property {number} download   - Download speed in Mbps
- * @property {number} upload     - Upload speed in Mbps
- * @property {{ avg: number, min: number, max: number, jitter: number }} latency
+ * @property {number} [download] - Download speed in Mbps, omitted when not selected
+ * @property {number} [upload] - Upload speed in Mbps, omitted when not selected
+ * @property {{ avg: number, min: number, max: number, jitter: number }} [latency] - Omitted when not selected
  * @property {string} unit       - Always 'Mbps'
  * @property {string} provider   - Provider used for the test
  * @property {string} [_uploadNote] - Note when upload falls back to a different provider

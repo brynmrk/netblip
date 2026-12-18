@@ -4,7 +4,6 @@ import { measureUpload } from '../src/upload.js';
 const mockFetch = jest.fn();
 global.fetch = mockFetch;
 global.performance = { now: jest.fn() };
-global.crypto = { getRandomValues: jest.fn() };
 
 describe('measureUpload', () => {
   beforeEach(() => jest.clearAllMocks());

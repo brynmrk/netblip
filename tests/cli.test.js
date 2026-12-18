@@ -1,7 +1,7 @@
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 
 const testDir = dirname(fileURLToPath(import.meta.url));
@@ -51,6 +51,29 @@ function runCli(args = [], env = {}) {
 }
 
 describe('netblip CLI', () => {
+  it('preserves the executable bit and can be invoked directly', () => {
+    expect(statSync(cliPath).mode & 0o111).not.toBe(0);
+
+    const configDir = mkdtempSync(join(tmpdir(), 'netblip-executable-test-'));
+    const configPath = join(configDir, 'netblip.config.json');
+    writeFileSync(configPath, '{}');
+
+    try {
+      const result = spawnSync(cliPath, ['--help'], {
+        cwd: repoDir,
+        encoding: 'utf8',
+        timeout: 3000,
+        env: { ...process.env, NETBLIP_CONFIG: configPath },
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('netblip — internet speed test');
+    } finally {
+      rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+
   it('labels the provider selected through environment configuration', async () => {
     const result = await runCli([], {
       NETBLIP_PROVIDER: 'fast',
@@ -140,6 +163,61 @@ describe('netblip CLI', () => {
       expect(() => readFileSync(historyPath, 'utf8')).toThrow();
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['latency', '🏓 Latency', ['📥 Download', '📤 Upload']],
+    ['download', '📥 Download', ['🏓 Latency', '📤 Upload']],
+    ['upload', '📤 Upload', ['📥 Download', '🏓 Latency']],
+  ])('only prints the %s measurement', async (stage, expected, hidden) => {
+    const result = await runCli(['--only', stage], {
+      NETBLIP_LATENCY_SAMPLES: '1',
+      NETBLIP_UPLOAD_SIZE_MB: '0.0001',
+      NETBLIP_SAVE_HISTORY: '0',
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(expected);
+    for (const label of hidden) {
+      expect(result.stdout).not.toContain(label);
+    }
+  });
+
+  it('allows multiple stages without running the unselected metric', async () => {
+    const result = await runCli(['--only', 'latency,download'], {
+      NETBLIP_LATENCY_SAMPLES: '1',
+      NETBLIP_UPLOAD_SIZE_MB: '0.0001',
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('🏓 Latency');
+    expect(result.stdout).toContain('📥 Download');
+    expect(result.stdout).not.toContain('📤 Upload');
+  });
+
+  it('works without global crypto for upload-only measurements', async () => {
+    const result = await runCli(['--only', 'upload'], {
+      NETBLIP_TEST_NO_GLOBAL_CRYPTO: '1',
+      NETBLIP_UPLOAD_SIZE_MB: '0.0001',
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('📤 Upload');
+    expect(result.stderr).not.toContain('crypto is not defined');
+  });
+
+  it('rejects malformed --only values and incompatible history/watch modes', async () => {
+    const cases = [
+      { args: ['--only'], error: 'Invalid configuration' },
+      { args: ['--only', 'latency,latency'], error: 'Invalid configuration' },
+      { args: ['--only', 'download', '--save'], error: 'Saving history requires all' },
+      { args: ['--only', 'download', '--watch'], error: 'cannot be combined with --watch' },
+    ];
+    for (const { args, error } of cases) {
+      const result = await runCli(args, { NETBLIP_LATENCY_SAMPLES: '1' });
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain(error);
     }
   });
 

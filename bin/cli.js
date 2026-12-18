@@ -24,8 +24,26 @@ const flags = {
   watchInterval: watchRaw !== null ? Math.max(10, parseInt(watchRaw, 10) || 60) : 60,
   alertBelow: getFlag('--alert-below') ? parseFloat(getFlag('--alert-below')) : null,
 };
-const cliConfig = resolveConfig(flags.provider ? { provider: flags.provider } : {});
+const selectedStages = args.includes('--only')
+  ? (getFlag('--only') ?? '').split(',').map((stage) => stage.trim())
+  : null;
+
+let cliConfig;
+try {
+  cliConfig = resolveConfig({
+    ...(flags.provider ? { provider: flags.provider } : {}),
+    ...(selectedStages ? { stages: selectedStages } : {}),
+  });
+} catch (err) {
+  console.error(`\n  ❌ Invalid configuration: ${err.message}\n`);
+  process.exit(1);
+}
 const historyPath = getHistoryPath(cliConfig.historyFile);
+
+if (flags.watch && cliConfig.stages.length !== 3) {
+  console.error('\n  ❌ --only cannot be combined with --watch (watch mode saves full measurements).\n');
+  process.exit(1);
+}
 
 if (flags.help) {
   console.log(`
@@ -36,6 +54,8 @@ if (flags.help) {
     npx netblip --provider fast        Use fast.com (Netflix) as test provider
     npx netblip --provider cloudflare  Use Cloudflare (default)
     npx netblip --save                 Run and save result to history
+    npx netblip --only download        Measure only download speed
+    npx netblip --only latency,upload  Measure selected stages (no history)
     npx netblip --history              Show historical results and trends
     npx netblip --clear                Clear saved history
     npx netblip --watch [seconds]      Run continuously (default: every 60s, min 10s)
@@ -220,14 +240,15 @@ try {
     onProgress: progress,
     ...(flags.save ? { saveHistory: true } : {}),
     ...(flags.provider ? { provider: flags.provider } : {}),
+    ...(selectedStages ? { stages: selectedStages } : {}),
   });
 
   process.stdout.write('\r' + ' '.repeat(40) + '\r');
 
   const { download, upload, latency } = result;
-  console.log(`  📥 Download : ${download} Mbps`);
-  console.log(`  📤 Upload   : ${upload} Mbps`);
-  console.log(`  🏓 Latency  : ${latency.avg}ms  (min ${latency.min}ms / max ${latency.max}ms / jitter ${latency.jitter}ms)`);
+  if (download !== undefined) console.log(`  📥 Download : ${download} Mbps`);
+  if (upload !== undefined) console.log(`  📤 Upload   : ${upload} Mbps`);
+  if (latency !== undefined) console.log(`  🏓 Latency  : ${latency.avg}ms  (min ${latency.min}ms / max ${latency.max}ms / jitter ${latency.jitter}ms)`);
 
   if (result._uploadNote) {
     console.log(`\n  ℹ️  ${result._uploadNote}`);

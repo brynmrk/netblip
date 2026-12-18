@@ -12,6 +12,7 @@ export const BUILTIN_DEFAULTS = {
   uploadUrl:      null,
   latencySamples: 5,
   uploadSizeMB:   10,
+  stages: ['latency', 'download', 'upload'],
   providerTimeoutMs: 15_000,
   latencyTimeoutMs:  15_000,
   downloadTimeoutMs: 60_000,
@@ -133,6 +134,17 @@ function validateConfig(config) {
   if (config.onProgress !== undefined && typeof config.onProgress !== 'function') {
     throw new TypeError('onProgress must be a function');
   }
+
+  const validStages = ['latency', 'download', 'upload'];
+  if (!Array.isArray(config.stages) || config.stages.length === 0 ||
+    config.stages.some((stage) => !validStages.includes(stage)) ||
+    new Set(config.stages).size !== config.stages.length) {
+    throw new TypeError('stages must be a non-empty array of unique latency, download, upload values');
+  }
+  if (config.saveHistory && config.stages.length !== validStages.length) {
+    throw new Error('Saving history requires all latency, download, and upload stages');
+  }
+
   return config;
 }
 
