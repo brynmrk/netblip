@@ -17,7 +17,7 @@ export async function measureUpload(url, sizeMB = 10) {
     cache: 'no-store',
   });
 
-  if (!res.ok && res.status !== 413) {
+  if (!res.ok) {
     throw new Error(`Upload probe failed: ${res.status}`);
   }
 
