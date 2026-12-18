@@ -17,6 +17,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
 import { withNetworkTimeout, NetworkAbortError } from './network.js';
+import { consumeOneByteRange } from './range.js';
 
 const CLOUDFLARE = {
   provider:    'cloudflare',
@@ -188,8 +189,19 @@ async function resolveFast(signal) {
   }
 
   // Pick best target: probe all with a 1-byte range request, pick fastest
-  const downloadUrl = await pickBestTarget(targets, signal);
-  const latencyUrl  = buildLatencyUrl(downloadUrl);
+  let downloadUrl;
+  try {
+    downloadUrl = await pickBestTarget(targets, signal);
+  } catch (err) {
+    signal.throwIfAborted();
+    console.warn(`[netblip] ⚠️  fast.com CDN probes failed (${err.message}); falling back to Cloudflare`);
+    return {
+      ...CLOUDFLARE,
+      _uploadNote: 'fast.com CDN targets unavailable; all measurements via Cloudflare',
+      _providerFallback: true,
+    };
+  }
+  const latencyUrl = buildLatencyUrl(downloadUrl);
 
   return {
     provider: 'fast',
@@ -216,8 +228,8 @@ async function pickBestTarget(targets, signal) {
       if (!res.ok) {
         throw new Error(`target probe failed: ${res.status}`);
       }
-      // drain the tiny body
-      await res.arrayBuffer();
+      // Validate that the CDN honored the one-byte range before reading.
+      await consumeOneByteRange(res, signal);
       return { url: t.url, ms: performance.now() - start };
     })
   );
@@ -230,7 +242,8 @@ async function pickBestTarget(targets, signal) {
     }
   }
 
-  return best?.url ?? targets[0].url;
+  if (!best) throw new Error('no CDN target passed the one-byte range probe');
+  return best.url;
 }
 
 /**

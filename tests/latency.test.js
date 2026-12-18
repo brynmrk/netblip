@@ -65,6 +65,39 @@ describe('measureLatency', () => {
       .rejects.toThrow('All latency probes failed');
   });
 
+  it('does not treat a deceptive hostname suffix as Netflix CDN', async () => {
+    performance.now.mockReturnValueOnce(0).mockReturnValueOnce(10);
+    mockFetch.mockResolvedValue({ ok: true, status: 200 });
+
+    await expect(measureLatency('https://notnflxvideo.net/file', 1))
+      .resolves.toMatchObject({ avg: 10 });
+    expect(mockFetch.mock.calls[0][1].method).toBe('HEAD');
+  });
+
+  it('rejects CDN servers that ignore byte range requests', async () => {
+    performance.now.mockReturnValue(0);
+    const drain = jest.fn();
+    mockFetch.mockResolvedValue({ ok: true, status: 200, arrayBuffer: drain });
+
+    await expect(measureLatency('https://cdn.nflxvideo.net/file', 1))
+      .rejects.toThrow('All latency probes failed');
+    expect(drain).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid Content-Range and avoids response buffering', async () => {
+    performance.now.mockReturnValue(0);
+    const drain = jest.fn();
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 206,
+      headers: { get: (name) => name === 'content-range' ? 'bytes 5-5/100' : null },
+      arrayBuffer: drain,
+    });
+    await expect(measureLatency('https://cdn.nflxvideo.net/file', 1))
+      .rejects.toThrow('All latency probes failed');
+    expect(drain).not.toHaveBeenCalled();
+  });
+
   it('rejects non-2xx CDN range probes', async () => {
     performance.now.mockReturnValue(0);
     mockFetch.mockResolvedValue({ ok: false, status: 500 });
