@@ -10,10 +10,11 @@
  * fast.com token cache:
  *   Token is cached to ~/.netblip/fast-token-cache.json with a 24h TTL.
  *   If live scraping fails, stale cache is used with a warning.
- *   If both fail, Cloudflare is used as full fallback.
+ *   Tokens rejected by the API are invalidated and refreshed once.
+ *   If both attempts fail, Cloudflare is used as full fallback.
  */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
 import { withNetworkTimeout, NetworkAbortError } from './network.js';
@@ -46,7 +47,10 @@ function readTokenCache(ignoreExpiry = false) {
   if (!existsSync(path)) return null;
   try {
     const cache = JSON.parse(readFileSync(path, 'utf8'));
-    if (!cache.token || !cache.savedAt) return null;
+    if (typeof cache?.token !== 'string' || !/^[a-zA-Z0-9]+$/.test(cache.token) ||
+      !Number.isFinite(cache.savedAt) || cache.savedAt <= 0 || cache.savedAt > Date.now()) {
+      return null;
+    }
     if (!ignoreExpiry && Date.now() - cache.savedAt > TOKEN_CACHE_TTL_MS) return null;
     return cache.token;
   } catch {
@@ -67,6 +71,19 @@ function writeTokenCache(token) {
     );
   } catch {
     // non-fatal — cache write failure is fine
+  }
+}
+
+/**
+ * A rejected token must not remain cached for the next invocation.
+ * Only delete if the file still contains the token we saw rejected.
+ */
+function invalidateTokenCache(rejectedToken) {
+  if (readTokenCache(true) !== rejectedToken) return;
+  try {
+    rmSync(getTokenCachePath(), { force: true });
+  } catch {
+    // Cache cleanup is best-effort; the current invocation still falls back.
   }
 }
 
@@ -110,7 +127,7 @@ async function resolveToken(signal) {
   try {
     const token = await scrapeToken(signal);
     signal.throwIfAborted();
-    writeTokenCache(token);
+    // Write to cache only after the Fast API accepts this token.
     return { token, source: 'live' };
   } catch (scrapeErr) {
     signal.throwIfAborted();
@@ -125,67 +142,98 @@ async function resolveToken(signal) {
 }
 
 /**
- * Use fast.com API to get CDN test targets.
- * Picks the best target (lowest latency via a quick probe of all returned URLs).
+ * A revoked token is different from an ordinary network/API failure:
+ * only explicit HTTP auth rejections trigger another token scrape.
+ */
+class FastTokenRejectedError extends Error {
+  constructor(status) {
+    super(`fast.com API rejected token (HTTP ${status})`);
+    this.name = 'FastTokenRejectedError';
+    this.status = status;
+  }
+}
+
+/**
+ * Query Fast.com for download targets. Invalid JSON and missing target lists
+ * are errors, not successful discovery responses.
+ */
+async function requestFastTargets(token, signal) {
+  const res = await fetch(
+    `https://api.fast.com/netflix/speedtest/v2?https=true&token=${encodeURIComponent(token)}&urlCount=5`,
+    { cache: 'no-store', signal }
+  );
+  signal.throwIfAborted();
+  if (res.status === 401 || res.status === 403) {
+    throw new FastTokenRejectedError(res.status);
+  }
+  if (!res.ok) throw new Error(`fast.com API returned ${res.status}`);
+
+  const data = await res.json();
+  signal.throwIfAborted();
+  if (!Array.isArray(data?.targets) || data.targets.length === 0) {
+    throw new Error('fast.com API returned no valid target list');
+  }
+  return data.targets;
+}
+
+function cloudflareFallback(note, error) {
+  console.warn(`[netblip] ⚠️  ${error}; falling back to Cloudflare`);
+  return {
+    ...CLOUDFLARE,
+    _uploadNote: note,
+    _providerFallback: true,
+  };
+}
+
+/**
+ * Resolve a Fast.com CDN using at most two API attempts:
+ * 1. Use a cached or scraped token.
+ * 2. Only if explicitly rejected (401/403), invalidate it and scrape once.
+ *    Retry the API one time. All other failures fall back immediately.
+ * Never cache a newly scraped token until the API has accepted it.
  */
 async function resolveFast(signal) {
   const { token, source, warning } = await resolveToken(signal);
   signal.throwIfAborted();
-
-  // Full Cloudflare fallback if token is completely unavailable
   if (!token) {
-    console.warn(`[netblip] ⚠️  ${warning}`);
-    return {
-      ...CLOUDFLARE,
-      _uploadNote: 'fast.com unavailable; all measurements via Cloudflare',
-      _providerFallback: true,
-    };
+    return cloudflareFallback(
+      'fast.com unavailable; all measurements via Cloudflare',
+      warning
+    );
   }
 
-  if (warning) {
-    console.warn(`[netblip] ⚠️  ${warning}`);
-  }
+  if (warning) console.warn(`[netblip] ⚠️  ${warning}`);
 
   let targets;
+  let acceptedToken = token;
+  let shouldCache = source === 'live';
   try {
-    const data = await fetch(
-      `https://api.fast.com/netflix/speedtest/v2?https=true&token=${token}&urlCount=5`,
-      { cache: 'no-store', signal }
-    ).then(r => {
-      if (!r.ok) throw new Error(`fast.com API returned ${r.status}`);
-      return r.json();
-    });
+    try {
+      targets = await requestFastTargets(token, signal);
+    } catch (apiError) {
+      signal.throwIfAborted();
+      if (!(apiError instanceof FastTokenRejectedError)) throw apiError;
 
-    targets = data?.targets;
-    if (!targets?.length) throw new Error('no test servers returned');
-  } catch (apiErr) {
+      // This token is known to be revoked, regardless of its cache age.
+      invalidateTokenCache(token);
+      console.warn('[netblip] ⚠️  fast.com token rejected; refreshing once...');
+      const refreshedToken = await scrapeToken(signal);
+      signal.throwIfAborted();
+      acceptedToken = refreshedToken;
+      shouldCache = true;
+      targets = await requestFastTargets(refreshedToken, signal);
+    }
     signal.throwIfAborted();
-    // API call failed — if we got here via stale token, try to re-scrape once
-    if (source === 'stale') {
-      console.warn(`[netblip] ⚠️  fast.com API failed with stale token; retrying with fresh scrape...`);
-      try {
-        const freshToken = await scrapeToken(signal);
-        signal.throwIfAborted();
-        writeTokenCache(freshToken);
-        const data = await fetch(
-          `https://api.fast.com/netflix/speedtest/v2?https=true&token=${freshToken}&urlCount=5`,
-          { cache: 'no-store', signal }
-        ).then(r => r.json());
-        targets = data?.targets;
-      } catch {
-        signal.throwIfAborted();
-        // give up
-      }
+    if (shouldCache) writeTokenCache(acceptedToken);
+  } catch (apiError) {
+    signal.throwIfAborted();
+    if (apiError instanceof FastTokenRejectedError) {
+      invalidateTokenCache(acceptedToken);
     }
-
-    if (!targets?.length) {
-      console.warn(`[netblip] ⚠️  fast.com API failed (${apiErr.message}); falling back to Cloudflare`);
-      return {
-        ...CLOUDFLARE,
-        _uploadNote: 'fast.com API unavailable; all measurements via Cloudflare',
-        _providerFallback: true,
-      };
-    }
+    return cloudflareFallback(
+      'fast.com API unavailable; all measurements via Cloudflare',
+      `fast.com API failed (${apiError.message})`
+    );
   }
 
   // Pick best target: probe all with a 1-byte range request, pick fastest
@@ -214,11 +262,17 @@ async function resolveFast(signal) {
 
 /**
  * Probe all CDN targets with a 1-byte range request and return the URL of the fastest.
- * Falls back to the first target if all probes fail.
+ * Rejects invalid targets and falls back to Cloudflare if all probes fail.
  */
 async function pickBestTarget(targets, signal) {
   const results = await Promise.allSettled(
     targets.map(async (t) => {
+      if (typeof t?.url !== 'string') throw new Error('missing CDN target URL');
+      const target = new URL(t.url);
+      if (target.protocol !== 'https:' ||
+        (target.hostname !== 'nflxvideo.net' && !target.hostname.endsWith('.nflxvideo.net'))) {
+        throw new Error('invalid Fast.com CDN target URL');
+      }
       const start = performance.now();
       const res = await fetch(t.url, {
         headers: { Range: 'bytes=0-0' },
