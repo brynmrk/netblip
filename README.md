@@ -2,6 +2,8 @@
 
 > A lightweight Node.js CLI and library for measuring internet download speed, upload speed, and HTTP latency.
 
+**Roadmap & release milestones:** [ROADMAP.md](./ROADMAP.md) — current patch target **v0.2.3**, followed by **v0.3.0: Measurement Engine Improvements**.
+
 **Zero runtime dependencies.** No API key or account is required for the built-in measurement providers. NetBlip makes requests to those providers; they can observe normal request information such as your IP address. NetBlip does not include a separate analytics/telemetry service.
 
 ## Install
@@ -56,7 +58,7 @@ The **latency measurement is an HTTP request round-trip time**, not an ICMP ping
 | Cloudflare (default) | Cloudflare | Cloudflare | Cloudflare | Uses `speed.cloudflare.com` endpoints |
 | `fast` | Netflix CDN | **Cloudflare** | Netflix CDN | Fast.com CDN discovery depends on a token extracted from Fast.com's app; failures may trigger a full Cloudflare fallback |
 
-When Fast.com is selected, **download and upload may be measured against different networks**. NetBlip reports the resolved provider and includes an informational upload note when applicable. Fast.com token handling is being improved in [issue #9](https://github.com/brynmrk/netblip/issues/9).
+When Fast.com is selected, **download and upload may be measured against different networks**. NetBlip reports the resolved provider and includes an informational upload note when applicable. When the Fast.com API explicitly rejects a token (HTTP 401/403), NetBlip refreshes it once before falling back to Cloudflare; see [issue #9](https://github.com/brynmrk/netblip/issues/9).
 
 ## Programmatic API
 
