@@ -101,6 +101,13 @@ in the environment, or use the equivalent config file keys. Failures have
 `code: 'NETBLIP_TIMEOUT'` or `code: 'NETBLIP_ABORTED'` and a `stage` field.
 The deadline for latency applies to the **entire sample batch**.
 
+### Configuration limits
+
+Invalid values fail before any network measurements. `latencySamples` must
+be an integer from 1 to 100; `uploadSizeMB` must represent 1 byte to 100 MiB.
+Network stage timeouts accept integer milliseconds between 1 and 300,000.
+All URL overrides must use HTTP or HTTPS.
+
 ## Endpoints
 
 Uses [Cloudflare Speed Test](https://speed.cloudflare.com) endpoints by default — no API key needed, no account required.
