@@ -63,6 +63,86 @@ describe('netblip CLI', () => {
     expect(result.stdout).toContain('[fast.com (Netflix)]');
   });
 
+  it('honors NETBLIP_SAVE_HISTORY without --save', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'netblip-config-save-'));
+    const historyPath = join(dir, 'history.json');
+
+    try {
+      const result = await runCli([], {
+        NETBLIP_SAVE_HISTORY: '1',
+        NETBLIP_HISTORY_FILE: historyPath,
+        NETBLIP_LATENCY_SAMPLES: '1',
+        NETBLIP_UPLOAD_SIZE_MB: '0.0001',
+      });
+
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain(`Saved to ${historyPath}`);
+      expect(JSON.parse(readFileSync(historyPath, 'utf8'))).toHaveLength(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('honors file-configured saveHistory and historyFile without --save', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'netblip-file-save-'));
+    const configPath = join(dir, 'netblip.config.json');
+    const historyPath = join(dir, 'saved.json');
+    writeFileSync(configPath, JSON.stringify({
+      saveHistory: true, historyFile: historyPath, latencySamples: 1, uploadSizeMB: 0.0001,
+    }));
+
+    try {
+      const result = await runCli([], { NETBLIP_CONFIG: configPath });
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain(`Saved to ${historyPath}`);
+      expect(JSON.parse(readFileSync(historyPath, 'utf8'))).toHaveLength(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('reads and clears history using the configured file path', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'netblip-history-path-'));
+    const configPath = join(dir, 'netblip.config.json');
+    const historyPath = join(dir, 'history.json');
+    writeFileSync(configPath, JSON.stringify({ historyFile: historyPath }));
+    writeFileSync(historyPath, JSON.stringify([{
+      timestamp: '2026-12-01T00:00:00.000Z',
+      download: 100, upload: 50, latency: { avg: 10, min: 8, max: 12, jitter: 1 },
+      unit: 'Mbps', provider: 'cloudflare',
+    }]));
+
+    try {
+      const env = { NETBLIP_CONFIG: configPath };
+      const history = await runCli(['--history'], env);
+      expect(history.code).toBe(0);
+      expect(history.stdout).toContain('history & trends (1 runs)');
+
+      const cleared = await runCli(['--clear'], env);
+      expect(cleared.code).toBe(0);
+      expect(cleared.stdout).toContain(historyPath);
+      expect(JSON.parse(readFileSync(historyPath, 'utf8'))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('clears an absent history path without creating a file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'netblip-empty-history-'));
+    const configPath = join(dir, 'netblip.config.json');
+    const historyPath = join(dir, 'missing', 'history.json');
+    writeFileSync(configPath, JSON.stringify({ historyFile: historyPath }));
+
+    try {
+      const result = await runCli(['--clear'], { NETBLIP_CONFIG: configPath });
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain('History cleared');
+      expect(() => readFileSync(historyPath, 'utf8')).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('uses the configured history file for watch summaries', async () => {
     const configDir = mkdtempSync(join(tmpdir(), 'netblip-watch-test-'));
     const configPath = join(configDir, 'netblip.config.json');
