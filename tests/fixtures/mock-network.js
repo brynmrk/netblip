@@ -3,6 +3,11 @@ import { syncBuiltinESMExports } from 'module';
 import { homedir } from 'os';
 import { join, resolve } from 'path';
 
+if (process.env.NETBLIP_TEST_NO_GLOBAL_CRYPTO === '1') {
+  // Simulate Node 18 ESM environments without a global Web Crypto binding.
+  Object.defineProperty(globalThis, 'crypto', { configurable: true, value: undefined });
+}
+
 let downloadSent = false;
 let uploadCount = 0;
 

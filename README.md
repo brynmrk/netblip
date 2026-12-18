@@ -16,7 +16,7 @@ Run without installing globally:
 npx netblip
 ```
 
-The automated test suite runs on **Node.js 22**. Node.js 18 compatibility is currently being tracked in [issue #1](https://github.com/brynmrk/netblip/issues/1).
+The automated test suite runs on **Node.js 18, 22, and 24**. NetBlip uses Node's built-in `node:crypto` module for upload probe payloads, so it does not require the global `crypto` binding.
 
 ## CLI
 
@@ -24,6 +24,10 @@ The automated test suite runs on **Node.js 22**. Node.js 18 compatibility is cur
 npx netblip                           # Run a complete test
 npx netblip --provider fast           # Netflix CDN for download/latency
 npx netblip --provider cloudflare     # Cloudflare (default)
+npx netblip --only latency            # Measure only latency
+npx netblip --only download           # Measure only download
+npx netblip --only upload             # Measure only upload
+npx netblip --only latency,download   # Measure two selected stages
 npx netblip --save                    # Save the result
 npx netblip --history                 # View stored results and trends
 npx netblip --clear                   # Clear stored results
@@ -76,7 +80,7 @@ console.log(result)
 // }
 ```
 
-Numbers are examples. `download` and `upload` are in Mbps; latency values are in milliseconds. Individual measurement functions and `saveResult` are **not exported** from the package root at this time; `saveHistory` is an option to `speedtest()`, not an exported function.
+Numbers are examples. `download` and `upload` are in Mbps; latency values are in milliseconds. Use the `stages` option to select individual measurements; `saveHistory` is a configuration option, not an exported function.
 
 ### Options
 
@@ -85,6 +89,7 @@ Numbers are examples. `download` and `upload` are in Mbps; latency values are in
 | `provider` | `cloudflare` | `cloudflare` or `fast` |
 | `latencyUrl`, `downloadUrl`, `uploadUrl` | Provider URLs | HTTP(S) endpoint overrides |
 | `latencySamples` | `5` | HTTP latency requests; integer 1–100 |
+| `stages` | `['latency', 'download', 'upload']` | Ordered, unique list of measurements to execute |
 | `uploadSizeMB` | `10` | Upload payload size in MiB; 1 byte–100 MiB |
 | `providerTimeoutMs` | `15000` | Provider discovery deadline |
 | `latencyTimeoutMs` | `15000` | Deadline for the **entire** latency batch |
@@ -96,6 +101,26 @@ Numbers are examples. `download` and `upload` are in Mbps; latency values are in
 | `onProgress` | — | Callback receiving `{ stage, provider }` |
 
 The four deadline options must be integer milliseconds between **1 and 300,000**. Invalid configurations are rejected before a test begins.
+
+### Run individual measurements
+
+Use `--only` in the CLI or `stages` in the programmatic API to test one or two metrics without running the other stages:
+
+```bash
+npx netblip --only download
+npx netblip --only latency
+npx netblip --only upload
+npx netblip --only latency,download
+```
+
+```js
+const result = await speedtest({ stages: ['download'] })
+// { download: 94.2, unit: 'Mbps', provider: 'cloudflare' }
+```
+
+The response **omits unselected metrics**, but always contains `unit` and `provider`. Stages execute in the order provided. `stages` must be a non-empty array of unique values from `latency`, `download`, and `upload`.
+
+**History and watch mode:** history/trend records require all three metrics. Partial runs cannot use `--save` or `saveHistory: true`. `--only` is not supported with `--watch`, since watch mode always saves complete results.
 
 ### Cancellation
 
@@ -177,7 +202,7 @@ npm ci
 npm test
 ```
 
-GitHub Actions runs the Jest suite on Node.js 22. Tests use mocked network responses; passing unit tests are not a guarantee of real-world throughput accuracy.
+GitHub Actions runs the Jest suite on Node.js 18, 22, and 24. Tests use mocked network responses; passing unit tests are not a guarantee of real-world throughput accuracy.
 
 ## License
 

@@ -1,3 +1,4 @@
+import { randomFillSync } from 'node:crypto';
 import { withNetworkTimeout } from './network.js';
 
 /**
@@ -10,7 +11,7 @@ export async function measureUpload(url, sizeMB = 10, options = {}) {
     const payload = new Uint8Array(bytes);
 
     // Fill with random-ish data so it doesn't compress to nothing
-    crypto.getRandomValues(payload.subarray(0, Math.min(bytes, 65536)));
+    randomFillSync(payload.subarray(0, Math.min(bytes, 65536)));
 
     const start = performance.now();
     const res = await fetch(url, {
