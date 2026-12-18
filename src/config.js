@@ -81,6 +81,61 @@ function envOverrides() {
   return out;
 }
 
+const MAX_UPLOAD_SIZE_MB = 100;
+const MAX_LATENCY_SAMPLES = 100;
+const MAX_TIMEOUT_MS = 300_000;
+
+function validateNumber(name, value, { min, max, integer = false }) {
+  if (typeof value !== 'number' || !Number.isFinite(value) ||
+    value < min || value > max || (integer && !Number.isInteger(value))) {
+    throw new RangeError(`${name} must be ${integer ? 'an integer' : 'a number'} between ${min} and ${max}`);
+  }
+}
+
+function validateConfig(config) {
+  if (typeof config.provider !== 'string' ||
+    !['cloudflare', 'fast'].includes(config.provider.toLowerCase())) {
+    throw new TypeError('provider must be "cloudflare" or "fast"');
+  }
+  validateNumber('latencySamples', config.latencySamples, {
+    min: 1, max: MAX_LATENCY_SAMPLES, integer: true,
+  });
+  validateNumber('uploadSizeMB', config.uploadSizeMB, {
+    min: 1 / (1024 * 1024), max: MAX_UPLOAD_SIZE_MB,
+  });
+
+  for (const name of ['providerTimeoutMs', 'latencyTimeoutMs', 'downloadTimeoutMs', 'uploadTimeoutMs']) {
+    validateNumber(name, config[name], { min: 1, max: MAX_TIMEOUT_MS, integer: true });
+  }
+
+  for (const name of ['latencyUrl', 'downloadUrl', 'uploadUrl']) {
+    const value = config[name];
+    if (value === null || value === undefined) continue;
+    if (typeof value !== 'string') throw new TypeError(`${name} must be an HTTP(S) URL`);
+    let parsed;
+    try {
+      parsed = new URL(value);
+    } catch {
+      throw new TypeError(`${name} must be an HTTP(S) URL`);
+    }
+    if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname) {
+      throw new TypeError(`${name} must be an HTTP(S) URL`);
+    }
+  }
+
+  if (typeof config.saveHistory !== 'boolean') {
+    throw new TypeError('saveHistory must be a boolean');
+  }
+  if (config.historyFile !== null && config.historyFile !== undefined &&
+    (typeof config.historyFile !== 'string' || !config.historyFile.trim())) {
+    throw new TypeError('historyFile must be a non-empty path string or null');
+  }
+  if (config.onProgress !== undefined && typeof config.onProgress !== 'function') {
+    throw new TypeError('onProgress must be a function');
+  }
+  return config;
+}
+
 /**
  * Resolve the full config, merging all layers.
  * @param {object} [runtimeOpts] - options passed directly to speedtest()
@@ -90,10 +145,10 @@ export function resolveConfig(runtimeOpts = {}) {
   const filePath = findConfigFile();
   const fileConfig = loadFileConfig(filePath);
 
-  return {
+  return validateConfig({
     ...BUILTIN_DEFAULTS,
     ...fileConfig,
     ...envOverrides(),
     ...runtimeOpts,
-  };
+  });
 }
