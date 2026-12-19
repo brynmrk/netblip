@@ -12,7 +12,7 @@ const exec = promisify(execFile)
 const root = fileURLToPath(new URL('../', import.meta.url))
 const dir = await mkdtemp(join(tmpdir(), 'netblip-packed-'))
 const baseline = process.argv.includes('--published')
-const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NETBLIP_|NODE_OPTIONS$)/i.test(key)))
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NETBLIP_|NODE_OPTIONS$|NPM_CONFIG_)/i.test(key)))
 Object.assign(env, { HOME: dir, USERPROFILE: dir, NETBLIP_CONFIG: join(dir, 'config.json'), npm_config_cache: join(dir, 'npm-cache'), npm_config_userconfig: join(dir, 'empty.npmrc'), npm_config_globalconfig: join(dir, 'global.npmrc') })
 const npmCli = process.env.npm_execpath
 function npm(args, cwd = dir) {
@@ -38,7 +38,6 @@ try {
 	await writeFile(env.npm_config_userconfig, '')
 	await writeFile(env.npm_config_globalconfig, '')
 	const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
-	assert.equal(manifest.version, '0.2.3')
 	let target = 'netblip@0.2.3'
 	if (baseline) {
 		const { stdout } = await npm(['view', target, 'version', '--json', '--registry=https://registry.npmjs.org'])
@@ -56,7 +55,7 @@ try {
 	await npm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', ...(baseline ? ['--registry=https://registry.npmjs.org'] : ['--offline']), target])
 	const installed = join(dir, 'node_modules', 'netblip')
 	const pkg = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
-	assert.equal(pkg.version, '0.2.3')
+	assert.equal(pkg.version, baseline ? '0.2.3' : manifest.version)
 	assert.equal(pkg.name, 'netblip')
 	assert.equal(pkg.type, 'module')
 	assert.equal(pkg.main, './src/index.js')
@@ -104,6 +103,9 @@ try {
 		assert.equal(netblip.computeTrends, computeTrends)
 		assert.equal(typeof loadHistory, 'function')
 		assert.equal(typeof computeTrends, 'function')
+		const history = loadHistory(process.argv[3])
+		assert.ok(history.length >= 1)
+		assert.ok(computeTrends(history).count >= 1)
 		const base = process.argv[2]
 		const options = { provider: 'cloudflare', latencyUrl: base + '/latency', downloadUrl: base + '/download', uploadUrl: base + '/upload', latencySamples: 1, uploadSizeMB: 0.03125 }
 		for (const mode of ${JSON.stringify(baseline ? ['fixed'] : ['fixed', 'adaptive'])}) {
@@ -118,7 +120,7 @@ try {
 			console.log(mode + ' installed API passed')
 		}
 	`)
-	const result = await exec(process.execPath, [join(dir, 'consumer.mjs'), base], { cwd: dir, env, timeout: 20000 })
+	const result = await exec(process.execPath, [join(dir, 'consumer.mjs'), base, join(dir, 'history.json')], { cwd: dir, env, timeout: 20000 })
 	console.log(result.stdout.trim())
 	console.log((baseline ? 'Published baseline' : 'Packed candidate') + ' passed on ' + process.platform + ' ' + process.version)
 } finally {
