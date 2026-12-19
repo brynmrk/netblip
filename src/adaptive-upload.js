@@ -30,10 +30,12 @@ export async function measureAdaptiveUpload(url, options = {}, dependencies = {}
 		let acknowledged = 0
 		let stoppedAt
 		let rejectPending
+		let inFlight
 		function dispose(response) {
 			try { Promise.resolve(response?.body?.cancel()).catch(() => {}) } catch {}
 		}
 		function race(operation) {
+			inFlight = Promise.resolve(operation).then(() => {}, () => {})
 			return new Promise((resolve, reject) => {
 				rejectPending = reject
 				Promise.resolve(operation).then(response => {
@@ -119,7 +121,25 @@ export async function measureAdaptiveUpload(url, options = {}, dependencies = {}
 		}
 		if (signal?.aborted) throw new NetworkAbortError('upload', signal.reason)
 		if (now() >= stageStart + timeoutMs) throw new NetworkTimeoutError('upload', timeoutMs)
-		if (warmup) return
+		if (warmup) {
+			// Do not start a measured probe while a cancelled warmup operation is unsettled.
+			if (inFlight) await new Promise((resolve, reject) => {
+				const timer = schedule(() => finish(new NetworkTimeoutError('upload', timeoutMs)), Math.max(0, stageStart + timeoutMs - now()))
+				function abort() { finish(new NetworkAbortError('upload', signal.reason)) }
+				function finish(error) {
+					clear(timer)
+					signal?.removeEventListener('abort', abort)
+					if (error) reject(error)
+					else resolve()
+				}
+				signal?.addEventListener('abort', abort, { once: true })
+				if (signal?.aborted) abort()
+				inFlight.then(() => finish())
+			})
+			if (signal?.aborted) throw new NetworkAbortError('upload', signal.reason)
+			if (now() >= stageStart + timeoutMs) throw new NetworkTimeoutError('upload', timeoutMs)
+			return
+		}
 		const elapsed = (stoppedAt ?? now()) - start
 		const mbps = acknowledged * 8 / (elapsed * 1000)
 		if (!acknowledged || elapsed <= 0 || !Number.isFinite(mbps)) {
