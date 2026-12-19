@@ -1,3 +1,5 @@
+import { measureAdaptiveDownload } from './adaptive-download.js';
+import { measureAdaptiveUpload } from './adaptive-upload.js';
 import { measureLatency } from './latency.js';
 import { measureDownload } from './download.js';
 import { measureUpload } from './upload.js';
@@ -54,6 +56,7 @@ export async function speedtest(opts = {}) {
   const notify = (stage) => onProgress?.({ stage, provider: actualProvider });
 
   const measurements = {};
+  const adaptive = config.measurementMode === 'adaptive';
 
   for (const stage of stages) {
     notify(stage);
@@ -63,12 +66,17 @@ export async function speedtest(opts = {}) {
         timeoutMs: latencyTimeoutMs,
       });
     } else if (stage === 'download') {
-      measurements.download = await measureDownload(downloadUrl, {
+      measurements.download = adaptive ? await measureAdaptiveDownload(downloadUrl, {
+        ...config.adaptive, signal, timeoutMs: downloadTimeoutMs,
+        builtinCloudflare: actualProvider === 'cloudflare' && config.downloadUrl == null,
+      }) : await measureDownload(downloadUrl, {
         signal,
         timeoutMs: downloadTimeoutMs,
       });
     } else {
-      measurements.upload = await measureUpload(uploadUrl, uploadSizeMB, {
+      measurements.upload = adaptive ? await measureAdaptiveUpload(uploadUrl, {
+        ...config.adaptive, signal, timeoutMs: uploadTimeoutMs,
+      }) : await measureUpload(uploadUrl, uploadSizeMB, {
         signal,
         timeoutMs: uploadTimeoutMs,
       });
@@ -79,7 +87,20 @@ export async function speedtest(opts = {}) {
   if (uploadNote && stages.includes('upload')) result._uploadNote = uploadNote;
 
   if (saveHistory) {
-    saveResult(result, historyFile);
+    saveResult(result, historyFile, adaptive ? {
+      mode: 'adaptive', version: 1, provider: actualProvider,
+      durationMs: config.adaptive.durationMs,
+      warmupDurationMs: config.adaptive.warmupDurationMs,
+      maxDownloadBytes: config.adaptive.maxDownloadBytes,
+      maxUploadBytes: config.adaptive.maxUploadBytes,
+      maxUploadProbeBytes: Math.min(config.adaptive.maxUploadProbeBytes, config.adaptive.maxUploadBytes),
+      latencySamples,
+      endpoints: {
+        latency: config.latencyUrl != null ? 'custom' : actualProvider,
+        download: config.downloadUrl != null ? 'custom' : actualProvider,
+        upload: config.uploadUrl != null ? 'custom' : 'cloudflare',
+      },
+    } : undefined);
   }
 
   return result;
