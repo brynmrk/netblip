@@ -4,7 +4,6 @@ import { getHistoryPath, selectHistoryCohort, watchHistorySummary } from '../src
 import { PROVIDERS } from '../src/providers.js';
 import { resolveConfig } from '../src/config.js';
 import { existsSync, writeFileSync } from 'fs';
-import { setTimeout as delay } from 'node:timers/promises';
 
 const args = process.argv.slice(2);
 
@@ -244,8 +243,16 @@ if (flags.watch) {
       const wait = Math.max(0, interval * 1000 - (Date.now() - start));
       if (wait > 0) {
         process.stdout.write(`  ⏱  Next run in ${Math.round(wait / 1000)}s... (Ctrl+C to stop)\n\n`);
-        try { await delay(wait, undefined, { signal: controller.signal }); }
-        catch (err) { if (!controller.signal.aborted) throw err; }
+        await new Promise(resolve => {
+          function done() {
+            clearTimeout(timer);
+            controller.signal.removeEventListener('abort', done);
+            resolve();
+          }
+          const timer = setTimeout(done, wait);
+          controller.signal.addEventListener('abort', done, { once: true });
+          if (controller.signal.aborted) done();
+        });
       }
     }
   } finally {
