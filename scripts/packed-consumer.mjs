@@ -115,9 +115,9 @@ try {
 	for (const mode of baseline ? ['fixed'] : ['fixed', 'adaptive']) {
 		const args = mode === 'adaptive' ? ['--adaptive', '--duration-ms', '3000', '--max-download-bytes', '32768', '--max-upload-bytes', '32768', '--max-upload-probe-bytes', '32768'] : []
 		const { stdout } = await cli([...args, '--save'])
-		assert.match(stdout, /Download\\s*:/i)
-		assert.match(stdout, /Upload\\s*:/i)
-		assert.match(stdout, /Latency\\s*:/i)
+		assert.match(stdout, /Download\s*:/i)
+		assert.match(stdout, /Upload\s*:/i)
+		assert.match(stdout, /Latency\s*:/i)
 		const history = JSON.parse(await readFile(join(dir, 'history.json'), 'utf8'))
 		assert.equal(history.length, mode === 'adaptive' ? 2 : 1)
 		assert.equal(history.at(-1).methodology?.mode, mode === 'adaptive' ? 'adaptive' : undefined)
