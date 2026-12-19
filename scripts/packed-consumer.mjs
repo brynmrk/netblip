@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict'
+import { execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
+import { mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, delimiter } from 'node:path'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { fileURLToPath } from 'node:url'
+
+const exec = promisify(execFile)
+const root = fileURLToPath(new URL('../', import.meta.url))
+const dir = await mkdtemp(join(tmpdir(), 'netblip-packed-'))
+const baseline = process.argv.includes('--published')
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NETBLIP_|NODE_OPTIONS$|NPM_CONFIG_)/i.test(key)))
+Object.assign(env, { HOME: dir, USERPROFILE: dir, NETBLIP_CONFIG: join(dir, 'config.json'), npm_config_cache: join(dir, 'npm-cache'), npm_config_userconfig: join(dir, 'empty.npmrc'), npm_config_globalconfig: join(dir, 'global.npmrc') })
+const npmCli = process.env.npm_execpath
+function npm(args, cwd = dir) {
+	return exec(process.execPath, [npmCli, ...args], { cwd, env, timeout: 90000 })
+}
+const sockets = new Set()
+let stalledSocket
+let stalledClosed
+let stalledStarted
+const server = createServer((req, res) => {
+	if (req.url === '/stall') {
+		stalledSocket = req.socket
+		// Forced process termination can reset TCP on Windows. Observe close,
+		// not events.once's implicit rejection on the expected socket error.
+		stalledClosed = new Promise((resolve, reject) => {
+			req.socket.once('close', resolve)
+			req.socket.on('error', error => {
+				if (error.code !== 'ECONNRESET') reject(error)
+			})
+		})
+		// Attach immediately; the assertion awaits this after the CLI deadline.
+		stalledClosed.catch(() => {})
+		stalledStarted?.()
+		return
+	}
+	if (req.url === '/latency') return res.end()
+	if (req.url === '/download') return res.end(Buffer.alloc(65536))
+	if (req.url === '/upload') {
+		req.resume()
+		return req.on('end', () => res.end('ok'))
+	}
+	res.writeHead(404).end()
+})
+server.on('connection', socket => {
+	sockets.add(socket)
+	socket.once('close', () => sockets.delete(socket))
+})
+try {
+	assert.ok(npmCli, 'Invoke through npm run test:packed')
+	await writeFile(env.NETBLIP_CONFIG, '{}')
+	await writeFile(env.npm_config_userconfig, '')
+	await writeFile(env.npm_config_globalconfig, '')
+	const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+	let target = 'netblip@0.2.3'
+	if (baseline) {
+		const { stdout } = await npm(['view', target, 'version', '--json', '--registry=https://registry.npmjs.org'])
+		assert.equal(JSON.parse(stdout), '0.2.3')
+	} else {
+		const { stdout } = await npm(['pack', '--json', '--ignore-scripts', '--pack-destination', dir], root)
+		const [pack] = JSON.parse(stdout)
+		assert.equal(pack.version, manifest.version)
+		const paths = pack.files.map(file => file.path)
+		for (const path of ['LICENSE', 'README.md', 'package.json', 'bin/cli.js', 'src/index.js', 'netblip.config.example.json']) assert.ok(paths.includes(path), path)
+		assert.ok(paths.every(path => !/^(tests|scripts|\.github|node_modules)\//.test(path)))
+		target = join(dir, pack.filename)
+	}
+	await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'isolated-consumer', private: true, type: 'module' }))
+	await npm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', ...(baseline ? ['--registry=https://registry.npmjs.org'] : ['--offline']), target])
+	const installed = join(dir, 'node_modules', 'netblip')
+	const pkg = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
+	assert.equal(pkg.version, baseline ? '0.2.3' : manifest.version)
+	assert.equal(pkg.name, 'netblip')
+	assert.equal(pkg.type, 'module')
+	assert.equal(pkg.main, './src/index.js')
+	assert.deepEqual(pkg.exports, { '.': './src/index.js' })
+	assert.deepEqual(pkg.bin, { netblip: 'bin/cli.js' })
+	assert.equal(pkg.license, 'MIT')
+	assert.deepEqual(pkg.dependencies ?? {}, {})
+	assert.deepEqual(pkg.optionalDependencies ?? {}, {})
+	assert.deepEqual(pkg.peerDependencies ?? {}, {})
+	assert.deepEqual((await readdir(join(dir, 'node_modules'))).filter(name => !name.startsWith('.')), ['netblip'])
+	if (!baseline) assert.equal(await readFile(join(installed, 'LICENSE'), 'utf8'), await readFile(join(root, 'LICENSE'), 'utf8'))
+	const shim = join(dir, 'node_modules', '.bin', process.platform === 'win32' ? 'netblip.cmd' : 'netblip')
+	await readFile(shim)
+	const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'PATH'
+	const cliEnv = { ...env, [pathKey]: join(dir, 'node_modules', '.bin') + delimiter + (env[pathKey] ?? '') }
+	async function cli(args, timeout = 20000) {
+		if (process.platform !== 'win32') return exec(shim, args, { cwd: dir, env: cliEnv, timeout: 20000 })
+		// Explicit relative path avoids PATH/PATHEXT fallback to another installation.
+		// All arguments are fixed literals, not user input.
+		const child = spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/c', 'node_modules\\.bin\\netblip.cmd', ...args], { cwd: dir, env: cliEnv, windowsHide: true })
+		let stdout = '', stderr = '', timer
+		child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk })
+		child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk })
+		const closed = once(child, 'close')
+		try {
+			const [code] = await Promise.race([closed, new Promise((_, reject) => {
+				timer = setTimeout(() => reject(new Error('Installed CLI timed out')), timeout)
+			})])
+			assert.equal(code, 0, stderr)
+			return { stdout, stderr }
+		} catch (error) {
+			if (child.pid && child.exitCode === null && child.signalCode === null) {
+				// Kill the command interpreter and its Node descendant before removing files.
+				try { await exec('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { timeout: 5000 }) }
+				catch (cleanupError) { child.kill(); throw new AggregateError([error, cleanupError], 'CLI tree cleanup failed') }
+				await closed
+			}
+			throw error
+		} finally { clearTimeout(timer) }
+	}
+	const help = await cli(['--help'])
+	assert.match(help.stdout, /netblip/i)
+	console.log('Installed executable shim help passed')
+	server.listen(0, '127.0.0.1')
+	await once(server, 'listening')
+	const base = 'http://127.0.0.1:' + server.address().port
+	await writeFile(env.NETBLIP_CONFIG, JSON.stringify({ provider: 'cloudflare', latencyUrl: base + '/latency', downloadUrl: base + '/download', uploadUrl: base + '/upload', latencySamples: 1, uploadSizeMB: 0.03125, historyFile: join(dir, 'history.json') }))
+	for (const mode of baseline ? ['fixed'] : ['fixed', 'adaptive']) {
+		const args = mode === 'adaptive' ? ['--adaptive', '--duration-ms', '3000', '--max-download-bytes', '32768', '--max-upload-bytes', '32768', '--max-upload-probe-bytes', '32768'] : []
+		const { stdout } = await cli([...args, '--save'])
+		assert.match(stdout, /Download\s*:/i)
+		assert.match(stdout, /Upload\s*:/i)
+		assert.match(stdout, /Latency\s*:/i)
+		const history = JSON.parse(await readFile(join(dir, 'history.json'), 'utf8'))
+		assert.equal(history.length, mode === 'adaptive' ? 2 : 1)
+		assert.equal(history.at(-1).methodology?.mode, mode === 'adaptive' ? 'adaptive' : undefined)
+		console.log(mode + ' installed CLI passed')
+	}
+	if (process.platform === 'win32' && !baseline) {
+		const config = await readFile(env.NETBLIP_CONFIG, 'utf8')
+		await writeFile(env.NETBLIP_CONFIG, JSON.stringify({ ...JSON.parse(config), downloadUrl: base + '/stall' }))
+		let timer
+		const started = new Promise(resolve => { stalledStarted = resolve })
+		const failure = assert.rejects(cli(['--only', 'download'], 5000), /Installed CLI timed out/)
+		try {
+			await Promise.race([started, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Stalled request never started')), 4000) })])
+			await failure
+			clearTimeout(timer)
+			await Promise.race([stalledClosed, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('CLI descendant socket remained open')), 3000) })])
+			assert.ok(stalledSocket.destroyed)
+			console.log('Windows CLI timeout tree cleanup passed')
+		} finally {
+			clearTimeout(timer)
+			await failure
+			await writeFile(env.NETBLIP_CONFIG, config)
+		}
+	}
+	await writeFile(join(dir, 'consumer.mjs'), `
+		import assert from 'node:assert/strict'
+		import netblip, { speedtest, loadHistory, computeTrends } from 'netblip'
+		assert.equal(netblip.speedtest, speedtest)
+		assert.equal(netblip.loadHistory, loadHistory)
+		assert.equal(netblip.computeTrends, computeTrends)
+		assert.equal(typeof loadHistory, 'function')
+		assert.equal(typeof computeTrends, 'function')
+		const history = loadHistory(process.argv[3])
+		assert.ok(history.length >= 1)
+		assert.ok(computeTrends(history).count >= 1)
+		const base = process.argv[2]
+		const options = { provider: 'cloudflare', latencyUrl: base + '/latency', downloadUrl: base + '/download', uploadUrl: base + '/upload', latencySamples: 1, uploadSizeMB: 0.03125 }
+		for (const mode of ${JSON.stringify(baseline ? ['fixed'] : ['fixed', 'adaptive'])}) {
+			const progress = []
+			const result = await speedtest({ ...options, onProgress: event => progress.push(event.stage), ...(mode === 'adaptive' ? { measurementMode: mode, adaptive: { durationMs: 3000, maxDownloadBytes: 32768, maxUploadBytes: 32768, maxUploadProbeBytes: 32768 } } : {}) })
+			assert.deepEqual(Object.keys(result).sort(), ['download', 'latency', 'provider', 'unit', 'upload'])
+			assert.equal(result.unit, 'Mbps')
+			assert.equal(result.provider, 'cloudflare')
+			assert.deepEqual(progress, ['latency', 'download', 'upload'])
+			assert.deepEqual(Object.keys(result.latency).sort(), ['avg', 'jitter', 'max', 'min'])
+			for (const value of [result.download, result.upload, ...Object.values(result.latency)]) assert.ok(Number.isFinite(value) && value >= 0)
+			console.log(mode + ' installed API passed')
+		}
+	`)
+	const result = await exec(process.execPath, [join(dir, 'consumer.mjs'), base, join(dir, 'history.json')], { cwd: dir, env, timeout: 20000 })
+	console.log(result.stdout.trim())
+	console.log((baseline ? 'Published baseline' : 'Packed candidate') + ' passed on ' + process.platform + ' ' + process.version)
+} finally {
+	for (const socket of sockets) socket.destroy()
+	if (server.listening) await new Promise(resolve => server.close(resolve))
+	await rm(dir, { recursive: true, force: true })
+}

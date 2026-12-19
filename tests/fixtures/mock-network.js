@@ -124,11 +124,11 @@ global.fetch = async (url, options = {}) => {
   if (href.endsWith('/__up')) {
     uploadCount++;
     const stopAfter = Number(process.env.NETBLIP_TEST_STOP_AFTER_UPLOADS);
-    if (stopAfter > 0 && uploadCount >= stopAfter) {
-      // Windows process.kill terminates rather than delivering a catchable SIGINT.
+    if (stopAfter > 0 && uploadCount === stopAfter) {
+      // This accelerated fixture tests the handler, not OS signal delivery.
+      // Emit once synchronously in the scheduled callback to avoid queued OS signals after cleanup.
       setImmediate(() => {
-        if (process.platform === 'win32') process.emit('SIGINT');
-        else process.kill(process.pid, 'SIGINT');
+        process.emit('SIGINT');
       });
     }
     return { ok: true, status: 200 };

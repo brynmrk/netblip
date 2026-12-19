@@ -31,6 +31,10 @@ jobs:
         run: npm ci
       - name: Run tests
         run: npm test
+      - name: Packed consumer smoke test
+        run: npm run test:packed
+      - name: Published baseline smoke test
+        run: npm run test:packed -- --published
       - name: Native watch mode smoke test
         run: node scripts/watch-smoke.cjs
 
@@ -54,6 +58,10 @@ jobs:
         run: npm ci
       - name: Run tests
         run: npm test
+      - name: Packed consumer smoke test
+        run: npm run test:packed
+      - name: Published baseline smoke test
+        run: npm run test:packed -- --published
       - name: Native watch mode smoke test
         run: node scripts/watch-smoke.cjs
       - name: Windows process and CLI smoke tests

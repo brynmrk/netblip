@@ -23,6 +23,7 @@ console.warn = () => console.log('provider warning (details redacted)')
 let failed = false
 let inconclusive = false
 let expectedUrl
+let fixedFastLimit = 0
 let observed = []
 let discovery = []
 globalThis.fetch = async (url, options) => {
@@ -41,6 +42,58 @@ globalThis.fetch = async (url, options) => {
 	} finally {
 		if (event) event.elapsedMs = Math.round(performance.now() - started)
 	}
+	// Capture CDN body completion separately from header arrival. Never print URLs.
+	if (event?.phase === 'cdn-probe' && response.body) {
+		const getReader = response.body.getReader.bind(response.body)
+		response.body.getReader = (...args) => {
+			const reader = getReader(...args)
+			return {
+				async read() {
+					try {
+						const chunk = await reader.read()
+						if (chunk.done) { event.bodyState = 'complete'; event.bodyElapsedMs = Math.round(performance.now() - started) }
+						return chunk
+					} catch (error) {
+						event.bodyState = options?.signal?.aborted ? 'aborted' : 'failed'
+						event.bodyElapsedMs = Math.round(performance.now() - started)
+						throw error
+					}
+				},
+				cancel() { event.bodyState ??= 'cancelled'; return reader.cancel() },
+				releaseLock() { reader.releaseLock() },
+			}
+		}
+	}
+	// Fixed mode has no built-in download byte budget. Refuse an oversized
+	// object or a stream crossing the cap, rather than report partial fixed Mbps.
+	if (fixedFastLimit && target.hostname.endsWith('.nflxvideo.net') && !phase) {
+		const limit = fixedFastLimit
+		const budgetError = () => Object.assign(new Error('Fixed Fast probe exceeds validation budget'), { code: 'LIVE_FIXED_BUDGET', stage: 'download' })
+		const length = response.headers.get('content-length')
+		if (length !== null && Number(length) > limit) {
+			await response.body?.cancel()
+			throw budgetError()
+		}
+		if (response.body) {
+			const getReader = response.body.getReader.bind(response.body)
+			response.body.getReader = (...args) => {
+				const reader = getReader(...args)
+				let bytes = 0
+				return {
+					async read() {
+						const chunk = await reader.read()
+						if (!chunk.done) {
+							bytes += chunk.value.byteLength
+							if (bytes > limit) throw budgetError()
+						}
+						return chunk
+					},
+					cancel() { return reader.cancel() },
+					releaseLock() { reader.releaseLock() },
+				}
+			}
+		}
+	}
 	if (options?.redirect === 'error') {
 		const encoding = response.headers.get('content-encoding') ?? 'identity'
 		const preserved = expectedUrl === undefined || String(url) === expectedUrl
@@ -57,11 +110,12 @@ async function run(name, operation) {
 		console.log(JSON.stringify({ name, ok: !result?.inconclusive, elapsedMs: Math.round(performance.now() - start), result, downloadResponses: observed, discovery }))
 	} catch (error) {
 		failed = true
-		console.log(JSON.stringify({ name, ok: false, elapsedMs: Math.round(performance.now() - start), code: ['NETBLIP_NO_SAMPLE', 'NETBLIP_ABORTED', 'NETBLIP_TIMEOUT', 'ERR_ASSERTION'].includes(error.code) ? error.code : null, stage: ['download', 'upload', 'provider', 'latency'].includes(error.stage) ? error.stage : null, downloadResponses: observed, discovery }))
+		console.log(JSON.stringify({ name, ok: false, elapsedMs: Math.round(performance.now() - start), code: ['NETBLIP_NO_SAMPLE', 'NETBLIP_ABORTED', 'NETBLIP_TIMEOUT', 'ERR_ASSERTION', 'LIVE_FIXED_BUDGET'].includes(error.code) ? error.code : null, stage: ['download', 'upload', 'provider', 'latency'].includes(error.stage) ? error.stage : null, downloadResponses: observed, discovery }))
 	}
 }
 const adaptive = { durationMs: 2000, maxDownloadBytes: 2097152, maxUploadBytes: 2097152, maxUploadProbeBytes: 262144 }
 const base = { measurementMode: 'adaptive', adaptive, latencySamples: 1, saveHistory: false, downloadTimeoutMs: 8000, uploadTimeoutMs: 8000 }
+console.log(JSON.stringify({ budgets: { adaptive, warmup: { durationMs: 2000, warmupDurationMs: 50, maxDownloadBytes: 33554432, maxUploadBytes: 8388608, maxUploadProbeBytes: 262144 }, fixedCloudflareDownloadBytes: 1048576, fixedFastDownloadCapBytes: 33554432, fixedUploadBytes: 262144, downloadTimeoutMs: 8000, uploadTimeoutMs: 8000 }, note: 'Application payload budgets, not wire traffic caps' }))
 try {
 	await run('cloudflare-fixed', async () => {
 		const result = await speedtest({ ...base, measurementMode: 'fixed', stages: ['download','upload'], downloadUrl: 'https://speed.cloudflare.com/__down?bytes=1048576', uploadSizeMB: 0.25 })
@@ -114,11 +168,25 @@ try {
 			return { download: result.download, endpointCategory: 'fast-signed' }
 		} finally { expectedUrl = undefined }
 	})
+	await run('fast-fixed-public-routing', async () => {
+		fixedFastLimit = 33554432
+		try {
+			const result = await speedtest({ ...base, measurementMode: 'fixed', provider: 'fast', stages: ['latency','download','upload'], uploadSizeMB: 0.25 })
+			assert.equal(result.provider, 'fast')
+			assert.ok(result.download > 0 && result.upload > 0 && result.latency.avg >= 0)
+			return { provider: result.provider, download: result.download, upload: result.upload, latency: result.latency }
+		} catch (error) {
+			if (error.code !== 'LIVE_FIXED_BUDGET') throw error
+			inconclusive = true
+			return { inconclusive: true, reason: 'fixed-fast-object-exceeds-budget' }
+		} finally { fixedFastLimit = 0 }
+	})
 	await run('fast-public-routing', async () => {
-		const result = await speedtest({ ...base, provider: 'fast', stages: ['download','upload'] })
+		const result = await speedtest({ ...base, provider: 'fast', stages: ['latency','download','upload'] })
 		assert.equal(result.provider, 'fast')
 		assert.ok(result.download > 0 && result.upload > 0)
-		return { provider: result.provider, download: result.download, upload: result.upload }
+		assert.ok(observed.length && observed.every(r => r.status === 200 && r.identity))
+		return { provider: result.provider, download: result.download, upload: result.upload, latency: result.latency }
 	})
 	await run('forced-fast-fallback', async () => {
 		const liveFetch = globalThis.fetch
