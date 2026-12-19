@@ -399,3 +399,29 @@ test('real download shares partial warmup bytes with measured phase and excludes
 		assert.equal(result, Math.round(chunk.length * 8 / (elapsed * 1000) * 100) / 100)
 	})
 })
+
+test('opt-in native HTTP and TLS lifecycle preserves real acknowledgement and socket cleanup', { timeout: 15000 }, async () => {
+	for (const tls of [false, true]) {
+		let bytes = 0
+		const events = []
+		await withServer((req, res) => {
+			req.on('data', chunk => { bytes += chunk.length })
+			req.on('end', () => { res.writeHead(204); res.end() })
+		}, async url => {
+			const response = await uploadTransport(url, {
+				body: new Uint8Array(65536), headers: {}, awaitClose: true,
+				onLifecycle: event => events.push(event.type),
+			}, tls ? { httpsRequest: (target, opts, callback) => httpsRequest(target, { ...opts, ca: cert }, callback) } : {})
+			assert.equal(response.status, 204)
+			await response.body.cancel()
+			assert.equal(bytes, 65536)
+			assert.equal(events.filter(event => event === 'submitted').length, 1)
+			assert.equal(events.filter(event => event === 'finish').length, 1)
+			assert.equal(events.at(-1), 'response')
+			assert.ok(events.indexOf('finish') < events.indexOf('response'))
+			assert.ok(events.filter(event => event === 'ready').length <= 1)
+			if (events.includes('ready')) assert.ok(events.indexOf('ready') < events.indexOf('finish'))
+			assert.ok(!events.includes('capability-lost'))
+		}, tls ? { key, cert } : undefined)
+	}
+})
