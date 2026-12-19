@@ -7,6 +7,11 @@ import { measureAdaptiveUpload } from '../src/adaptive-upload.js'
 import { uploadTransport } from '../src/upload-transport.js'
 import { resolveProvider } from '../src/providers.js'
 
+// Ignore inherited netblip configuration, including endpoint overrides.
+for (const key of Object.keys(process.env)) {
+	if (key.startsWith('NETBLIP_')) delete process.env[key]
+}
+console.log(JSON.stringify({ node: process.version, platform: process.platform }))
 const home = mkdtempSync(join(tmpdir(), 'netblip-live-'))
 process.env.HOME = process.env.USERPROFILE = home
 process.env.NETBLIP_CONFIG = join(home, 'empty.json')
@@ -16,6 +21,7 @@ const original = globalThis.fetch
 const warn = console.warn
 console.warn = () => console.log('provider warning (details redacted)')
 let failed = false
+let inconclusive = false
 let expectedUrl
 let observed = []
 globalThis.fetch = async (url, options) => {
@@ -35,7 +41,7 @@ async function run(name, operation) {
 		console.log(JSON.stringify({ name, ok: true, elapsedMs: Math.round(performance.now() - start), result, downloadResponses: observed }))
 	} catch (error) {
 		failed = true
-		console.log(JSON.stringify({ name, ok: false, elapsedMs: Math.round(performance.now() - start), code: error.code ?? null, stage: error.stage ?? null, type: error.name, downloadResponses: observed }))
+		console.log(JSON.stringify({ name, ok: false, elapsedMs: Math.round(performance.now() - start), code: ['NETBLIP_NO_SAMPLE', 'NETBLIP_ABORTED', 'NETBLIP_TIMEOUT', 'ERR_ASSERTION'].includes(error.code) ? error.code : null, stage: ['download', 'upload', 'provider', 'latency'].includes(error.stage) ? error.stage : null, downloadResponses: observed }))
 	}
 }
 const adaptive = { durationMs: 2000, maxDownloadBytes: 2097152, maxUploadBytes: 2097152, maxUploadProbeBytes: 262144 }
@@ -46,9 +52,17 @@ try {
 		assert.ok(result.download > 0 && result.upload > 0)
 		return result
 	})
-	for (const warmupDurationMs of [0, 250]) {
+	for (const warmupDurationMs of [0, 50]) {
 		await run('cloudflare-adaptive-warmup-' + warmupDurationMs, async () => {
-			const result = await speedtest({ ...base, stages: ['download','upload'], adaptive: { ...adaptive, warmupDurationMs, ...(warmupDurationMs ? { maxDownloadBytes: 33554432, maxUploadBytes: 8388608 } : {}) } })
+			let result
+			try {
+				result = await speedtest({ ...base, stages: ['download','upload'], adaptive: { ...adaptive, warmupDurationMs, ...(warmupDurationMs ? { maxDownloadBytes: 33554432, maxUploadBytes: 8388608 } : {}) } })
+			} catch (error) {
+				if (!warmupDurationMs || error.code !== 'NETBLIP_NO_SAMPLE') throw error
+				assert.ok(observed.length && observed.every(r => r.status === 200 && r.identity))
+				inconclusive = true
+				return { inconclusive: true, reason: 'warmup-no-sample', stage: error.stage === 'upload' ? 'upload' : 'download' }
+			}
 			assert.ok(result.download > 0 && result.upload > 0)
 			assert.ok(observed.length && observed.every(r => r.status === 200 && r.identity))
 			return result
@@ -113,4 +127,5 @@ try {
 	console.warn = warn
 	rmSync(home, { recursive: true, force: true })
 }
-if (failed) process.exitCode = 1
+console.log(JSON.stringify({ summary: failed ? 'failed' : inconclusive ? 'inconclusive' : 'passed' }))
+if (failed || inconclusive) process.exitCode = 1
