@@ -125,3 +125,28 @@ test('scripted transport and body failures are observable', async () => {
 	transport.assertConsumed()
 	transport.assertClean()
 })
+
+test('cleanup detects unreleased readers and stale readers cannot access a new lock', async () => {
+	const clock = createClock()
+	const transport = createTransport(clock, [{}])
+	const pending = transport.fetch('https://example.invalid')
+	await clock.advanceTo(0)
+	const body = (await pending).body
+	const reader = body.getReader()
+	assert.deepEqual(await reader.read(), { done: true })
+	assert.throws(() => transport.assertClean(), /resources remain active/)
+	reader.releaseLock()
+	const next = body.getReader()
+	await assert.rejects(reader.read(), /reader released/)
+	assert.throws(() => reader.releaseLock(), /reader released/)
+	next.releaseLock()
+	transport.assertClean()
+})
+
+test('concurrent clock advancement is rejected without moving time backwards', async () => {
+	const clock = createClock()
+	const first = clock.advanceTo(10)
+	await assert.rejects(clock.advanceTo(5), /concurrent clock advancement/)
+	await first
+	assert.equal(clock.now(), 10)
+})
