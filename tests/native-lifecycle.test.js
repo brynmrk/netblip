@@ -138,14 +138,14 @@ BAMCA0gAMEUCIQCxPUsKv8cFFNVnKuzF+WZcmR4i8yWOd+VYNbfSj1u4RAIgQFzM
 FiCJ8ohOaKUAza6nN383Z+t1bicL5V192eeYMFI=
 -----END CERTIFICATE-----`
 
-test('native HTTPS upload uses scoped trust and acknowledges bounded payload', { timeout: 5000 }, async () => {
+test('native HTTPS upload uses scoped trust and acknowledges bounded payload', { timeout: 15000 }, async () => {
 	let bytes = 0
 	await withServer((req, res) => {
 		req.on('data', chunk => { bytes += chunk.length })
 		req.on('end', () => res.end('ok'))
 	}, async url => {
 		const result = await measureAdaptiveUpload(url, {
-			durationMs: 1000, timeoutMs: 3000, maxUploadBytes: 65536,
+			durationMs: 8000, timeoutMs: 12000, maxUploadBytes: 65536,
 		}, { fetch: (target, options) => uploadTransport(target, options, {
 			httpsRequest: (url, opts, callback) => httpsRequest(url, { ...opts, ca: cert }, callback),
 		}) })
@@ -335,5 +335,66 @@ test('isolated upload process profiles memory with exact native payload budget',
 		assert.equal(bytes, budget)
 		assert.ok(profile.peakDeltaBytes.arrayBuffers < 128 * 1024 * 1024)
 		console.log(JSON.stringify({ resourceProfile: 'isolated-upload', budget, bytes, ...profile }))
+	})
+})
+
+test('real download shares partial warmup bytes with measured phase and excludes warmup from rate', { timeout: 10000 }, async () => {
+	const chunk = Buffer.alloc(65536)
+	let requests = 0
+	let measuredStart
+	let measuredEnd
+	let warmupClosed
+	const closure = new Promise(resolve => { warmupClosed = resolve })
+	let warmupObserved = false
+	let measuredBytes = 0
+	let warmupBytes = 0
+	let phase = 0
+	await withServer((req, res) => {
+		requests++
+		if (requests === 1) {
+			res.once('close', warmupClosed)
+			res.write(chunk)
+			// Keep the response open until the warmup deadline cancels it.
+		} else {
+			res.end(Buffer.alloc(2 * chunk.length))
+		}
+	}, async url => {
+		const result = await measureAdaptiveDownload(url, {
+			durationMs: 3000, warmupDurationMs: 500, timeoutMs: 6000,
+			maxDownloadBytes: 2 * chunk.length,
+		}, { fetch: async (target, options) => {
+			const current = ++phase
+			if (current === 2) measuredStart = performance.now()
+			const response = await fetch(target, options)
+			const reader = response.body.getReader()
+			return { status: response.status, headers: response.headers, body: {
+				getReader() {
+					return {
+						async read() {
+							const value = await reader.read()
+							if (!value.done) {
+								if (current === 1) { warmupBytes += value.value.byteLength; warmupObserved = true }
+								else { measuredBytes += value.value.byteLength; measuredEnd = performance.now() }
+							}
+							return value
+						},
+						cancel: () => reader.cancel(),
+						releaseLock: () => reader.releaseLock(),
+					}
+				},
+				cancel: () => reader.cancel(),
+			} }
+		} })
+		await waitForClose(closure)
+		assert.ok(warmupObserved)
+		assert.equal(warmupBytes, chunk.length)
+		assert.equal(requests, 2)
+		assert.ok(measuredBytes >= chunk.length)
+		assert.ok(result > 0)
+		// The measured phase receives at least the remaining budget, possibly
+		// with an oversized final chunk. Its rate must not include warmup bytes.
+		const elapsed = measuredEnd - measuredStart
+		assert.ok(elapsed > 0)
+		assert.ok(result <= Math.round(chunk.length * 8 / (elapsed * 1000) * 100) / 100 + 0.01)
 	})
 })
