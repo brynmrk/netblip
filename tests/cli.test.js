@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'child_process';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname, join } from 'path';
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -23,7 +23,7 @@ function runCli(args = [], env = {}) {
     );
     const child = spawn(
       process.execPath,
-      ['--import', networkFixture, cliPath, ...args],
+      ['--import', pathToFileURL(networkFixture).href, cliPath, ...args],
       {
         cwd: repoDir,
         env: {
@@ -51,15 +51,16 @@ function runCli(args = [], env = {}) {
 }
 
 describe('netblip CLI', () => {
-  it('preserves the executable bit and can be invoked directly', () => {
-    expect(statSync(cliPath).mode & 0o111).not.toBe(0);
+  it('can be invoked on the current platform and preserves the POSIX executable bit', () => {
+    const isWindows = process.platform === 'win32';
+    if (!isWindows) expect(statSync(cliPath).mode & 0o111).not.toBe(0);
 
     const configDir = mkdtempSync(join(tmpdir(), 'netblip-executable-test-'));
     const configPath = join(configDir, 'netblip.config.json');
     writeFileSync(configPath, '{}');
 
     try {
-      const result = spawnSync(cliPath, ['--help'], {
+      const result = spawnSync(isWindows ? process.execPath : cliPath, isWindows ? [cliPath, '--help'] : ['--help'], {
         cwd: repoDir,
         encoding: 'utf8',
         timeout: 3000,
