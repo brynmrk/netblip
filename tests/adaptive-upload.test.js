@@ -150,3 +150,68 @@ test('full payload is randomized and terminal timestamp excludes cleanup', async
 	})
 	assert.equal(result, 20.97)
 })
+
+test('native upload transport sends full body to a cooperative local endpoint', async () => {
+	const { createServer } = await import('node:http')
+	const { once } = await import('node:events')
+	let received = 0
+	const server = createServer((req, res) => {
+		req.on('data', chunk => { received += chunk.length })
+		req.on('end', () => { res.writeHead(204); res.end() })
+	})
+	server.listen(0, '127.0.0.1')
+	await once(server, 'listening')
+	try {
+		const result = await measureAdaptiveUpload('http://127.0.0.1:' + server.address().port, { maxUploadBytes: 262144 })
+		assert.ok(Number.isFinite(result))
+		assert.equal(received, 262144)
+	} finally {
+		server.closeAllConnections?.()
+		await new Promise(resolve => server.close(resolve))
+	}
+})
+
+test('native transport rejects an early response while large request is backpressured', async () => {
+	const { createServer } = await import('node:http')
+	const { once } = await import('node:events')
+	const { uploadTransport } = await import('../src/upload-transport.js')
+	const server = createServer((req, res) => {
+		req.pause()
+		res.writeHead(200)
+		res.end('early')
+	})
+	server.listen(0, '127.0.0.1')
+	await once(server, 'listening')
+	const controller = new AbortController()
+	const timer = setTimeout(() => controller.abort(), 5000)
+	try {
+		await assert.rejects(uploadTransport('http://127.0.0.1:' + server.address().port, {
+			body: new Uint8Array(8388608), headers: {}, signal: controller.signal,
+		}), /before request body completion/)
+	} finally {
+		clearTimeout(timer)
+		controller.abort()
+		server.closeAllConnections?.()
+		await new Promise(resolve => server.close(resolve))
+	}
+})
+
+test('external abort after acknowledgement but during cleanup wins', async () => {
+	const controller = new AbortController()
+	let time = 0
+	await assert.rejects(measureAdaptiveUpload('https://example.invalid', { maxUploadBytes: 1, signal: controller.signal }, {
+		now: () => time,
+		async fetch() {
+			time = 10
+			return { status: 200, body: { cancel() { controller.abort() } } }
+		},
+	}), { code: 'NETBLIP_ABORTED' })
+})
+
+test('intermediate sizing uses measured rate rather than always doubling', async () => {
+	const { clock, transport, result } = setup([{ headersMs: 400 }, { headersMs: 100 }], { maxUploadBytes: 589824 })
+	await clock.advanceTo(500)
+	assert.equal(await result, 9.44)
+	assert.deepEqual(transport.requests.map(r => r.bytes), [262144, 327680])
+	transport.assertClean()
+})
