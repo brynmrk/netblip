@@ -55,7 +55,6 @@ try {
     ...modeOverrides, adaptive: adaptiveOverrides,
     ...(flags.provider ? { provider: flags.provider } : {}),
     ...(selectedStages ? { stages: selectedStages } : {}),
-    ...(flags.save || flags.watch ? { saveHistory: true } : {}),
   });
 } catch (err) {
   console.error(`\n  ❌ Invalid configuration: ${err.message}\n`);
@@ -273,6 +272,7 @@ function progress({ stage }) {
 try {
   const result = await speedtest({
     ...cliConfig,
+    ...(flags.save ? { saveHistory: true } : {}),
     onProgress: progress,
   });
 
