@@ -213,3 +213,21 @@ GitHub Actions runs the native `node:test` suite on Ubuntu (Node.js 18, 22, 24) 
 ## License
 
 [MIT License](./LICENSE).
+
+## Adaptive measurement (unreleased v0.3.0 development)
+
+Fixed mode remains the default. Opt in with `speedtest({ measurementMode: 'adaptive', adaptive: { durationMs: 5000, warmupDurationMs: 1000 } })` or `netblip --adaptive --duration-ms 5000 --warmup-duration-ms 1000` from a development checkout. `--measurement-mode fixed` explicitly selects fixed mode.
+
+Configuration precedence is defaults, JSON file, environment, runtime/CLI; adaptive fields merge individually. Set `NETBLIP_MEASUREMENT_MODE` to fixed or adaptive. Adaptive options:
+
+| JSON/API key | CLI flag | Environment suffix (NETBLIP_ADAPTIVE_) | Default | Range |
+|---|---|---|---:|---|
+| durationMs | --duration-ms | DURATION_MS | 5000 | 250–30000 |
+| warmupDurationMs | --warmup-duration-ms | WARMUP_DURATION_MS | 0 | 0–30000 |
+| maxDownloadBytes | --max-download-bytes | MAX_DOWNLOAD_BYTES | 52428800 | 1–104857600 |
+| maxUploadBytes | --max-upload-bytes | MAX_UPLOAD_BYTES | 20971520 | 1–104857600 |
+| maxUploadProbeBytes | --max-upload-probe-bytes | MAX_UPLOAD_PROBE_BYTES | 8388608 | 1–8388608 |
+
+All values are integers. Duration plus warmup must be strictly below each selected throughput stage timeout. UploadSizeMB applies only to fixed measurement. Warmup shares byte and request limits (128 per stage) and timeout but contributes neither bytes nor elapsed time to the measured result. No outlier removal. A stage with no positive measured sample rejects with NETBLIP_NO_SAMPLE. Download counts consumed identity-encoded bytes, not wire traffic; upload counts HTTP-acknowledged payload after local request completion, not guaranteed remote receipt. These are application goodput estimates, not link capacity. Cloudflare download sizes are bounded; Fast signed URLs and custom URLs are preserved. Fast upload uses Cloudflare unless overridden. Live provider compatibility remains to be validated before release.
+
+Saved adaptive entries contain methodology version, effective settings, actual provider and endpoint categories, never endpoint URLs or tokens. Returned results are unchanged. Trends and watch summaries use the latest methodology cohort; legacy entries are fixed. Custom adaptive endpoints are not comparable across runs and use only the latest entry. Existing history needs no migration.
