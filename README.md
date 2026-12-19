@@ -2,7 +2,7 @@
 
 > A lightweight Node.js CLI and library for measuring internet download speed, upload speed, and HTTP latency.
 
-**Roadmap & release milestones:** [ROADMAP.md](./ROADMAP.md) — current patch target **v0.2.3**, followed by **v0.3.0: Measurement Engine Improvements**.
+**Roadmap & release milestones:** [ROADMAP.md](./ROADMAP.md) — current release **v0.2.3**, next milestone **v0.3.0: Measurement Engine Improvements**.
 
 **Zero runtime dependencies.** No API key or account is required for the built-in measurement providers. NetBlip makes requests to those providers; they can observe normal request information such as your IP address. NetBlip does not include a separate analytics/telemetry service.
 
