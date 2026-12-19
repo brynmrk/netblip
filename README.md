@@ -212,4 +212,4 @@ GitHub Actions runs the Jest suite on Node.js 18, 22, and 24. Tests use mocked n
 
 ## License
 
-MIT. See the `license` field in [package.json](./package.json).
+[MIT License](./LICENSE).
