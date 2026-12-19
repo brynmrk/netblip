@@ -154,17 +154,19 @@ test('native HTTPS upload uses scoped trust and acknowledges bounded payload', {
 	}, { key, cert })
 })
 
-test('native upload enforces 128 request cap independently of byte budget', { timeout: 10000 }, async () => {
+test('native upload enforces 128 request cap independently of byte budget', { timeout: 15000 }, async () => {
 	let requests = 0
+	let bytes = 0
 	await withServer((req, res) => {
 		requests++
-		req.resume()
+		req.on('data', chunk => { bytes += chunk.length })
 		req.on('end', () => res.end())
 	}, async url => {
 		assert.ok(await measureAdaptiveUpload(url, {
-			durationMs: 5000, timeoutMs: 8000, maxUploadBytes: 1048576, maxUploadProbeBytes: 4096,
+			durationMs: 10000, timeoutMs: 12000, maxUploadBytes: 1048576, maxUploadProbeBytes: 4096,
 		}) > 0)
 		assert.equal(requests, 128)
+		assert.equal(bytes, 128 * 4096)
 	})
 })
 
@@ -232,4 +234,47 @@ test('unsettled warmup cleanup respects absolute stage timeout and never dispatc
 		await new Promise(resolve => setImmediate(resolve))
 		assert.equal(calls, 1)
 	})
+})
+
+test('streaming resource profile samples memory during bounded real transfer', { timeout: 15000 }, async () => {
+	const chunk = Buffer.alloc(65536)
+	const budget = 32 * 1024 * 1024
+	let sent = 0
+	let peakBuffered = 0
+	let closed
+	const closure = new Promise(resolve => { closed = resolve })
+	const baseline = process.memoryUsage()
+	let peak = { ...baseline }
+	function sample() {
+		const current = process.memoryUsage()
+		for (const key of ['rss', 'heapUsed', 'external', 'arrayBuffers']) peak[key] = Math.max(peak[key], current[key])
+	}
+	const timer = setInterval(sample, 5)
+	try {
+		await withServer((req, res) => {
+			res.once('close', closed)
+			function pump() {
+				while (!res.destroyed && sent < budget * 2) {
+					sent += chunk.length
+					const ready = res.write(chunk)
+					peakBuffered = Math.max(peakBuffered, res.writableLength)
+					if (!ready) { res.once('drain', pump); return }
+				}
+				if (!res.destroyed) res.end()
+			}
+			pump()
+		}, async url => {
+			assert.ok(await measureAdaptiveDownload(url, {
+				durationMs: 5000, timeoutMs: 8000, maxDownloadBytes: budget,
+			}) > 0)
+			await waitForClose(closure)
+			sample()
+			assert.ok(sent >= budget)
+			assert.ok(peakBuffered <= 2 * chunk.length)
+		})
+	} finally { clearInterval(timer) }
+	const delta = Object.fromEntries(['rss', 'heapUsed', 'external', 'arrayBuffers'].map(key => [key, peak[key] - baseline[key]]))
+	console.log(JSON.stringify({ resourceProfile: 'loopback-download', budget, sent, peakBuffered, peakDeltaBytes: delta }))
+	// Broad regression guard, not a precise process memory guarantee.
+	assert.ok(delta.arrayBuffers < 128 * 1024 * 1024)
 })
