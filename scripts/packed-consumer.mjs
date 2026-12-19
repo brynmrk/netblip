@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -71,11 +71,30 @@ try {
 	await readFile(shim)
 	const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'PATH'
 	const cliEnv = { ...env, [pathKey]: join(dir, 'node_modules', '.bin') + delimiter + (env[pathKey] ?? '') }
-	function cli(args) {
-		// Windows .cmd shims require cmd.exe; arguments below are fixed literals only.
-		return process.platform === 'win32'
-			? exec(process.env.ComSpec ?? 'cmd.exe', ['/d', '/c', 'netblip', ...args], { cwd: dir, env: cliEnv, timeout: 20000 })
-			: exec(shim, args, { cwd: dir, env: cliEnv, timeout: 20000 })
+	async function cli(args) {
+		if (process.platform !== 'win32') return exec(shim, args, { cwd: dir, env: cliEnv, timeout: 20000 })
+		// Explicit relative path avoids PATH/PATHEXT fallback to another installation.
+		// All arguments are fixed literals, not user input.
+		const child = spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/c', 'node_modules\\.bin\\netblip.cmd', ...args], { cwd: dir, env: cliEnv, windowsHide: true })
+		let stdout = '', stderr = '', timer
+		child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk })
+		child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk })
+		const closed = once(child, 'close')
+		try {
+			const [code] = await Promise.race([closed, new Promise((_, reject) => {
+				timer = setTimeout(() => reject(new Error('Installed CLI timed out')), 20000)
+			})])
+			assert.equal(code, 0, stderr)
+			return { stdout, stderr }
+		} catch (error) {
+			if (child.pid && child.exitCode === null && child.signalCode === null) {
+				// Kill the command interpreter and its Node descendant before removing files.
+				try { await exec('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { timeout: 5000 }) }
+				catch (cleanupError) { child.kill(); throw new AggregateError([error, cleanupError], 'CLI tree cleanup failed') }
+				await closed
+			}
+			throw error
+		} finally { clearTimeout(timer) }
 	}
 	const help = await cli(['--help'])
 	assert.match(help.stdout, /netblip/i)
