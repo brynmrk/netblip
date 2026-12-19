@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { speedtest } from '../src/index.js'
+import { measureAdaptiveUpload } from '../src/adaptive-upload.js'
+import { uploadTransport } from '../src/upload-transport.js'
 import { resolveProvider } from '../src/providers.js'
 
 const home = mkdtempSync(join(tmpdir(), 'netblip-live-'))
@@ -17,7 +19,6 @@ let failed = false
 let expectedUrl
 let observed = []
 globalThis.fetch = async (url, options) => {
-	const target = new URL(url)
 	const response = await original(url, options)
 	if (options?.redirect === 'error') {
 		const encoding = response.headers.get('content-encoding') ?? 'identity'
@@ -47,12 +48,30 @@ try {
 	})
 	for (const warmupDurationMs of [0, 250]) {
 		await run('cloudflare-adaptive-warmup-' + warmupDurationMs, async () => {
-			const result = await speedtest({ ...base, stages: ['download','upload'], adaptive: { ...adaptive, warmupDurationMs } })
+			const result = await speedtest({ ...base, stages: ['download','upload'], adaptive: { ...adaptive, warmupDurationMs, ...(warmupDurationMs ? { maxDownloadBytes: 33554432, maxUploadBytes: 8388608 } : {}) } })
 			assert.ok(result.download > 0 && result.upload > 0)
 			assert.ok(observed.length && observed.every(r => r.status === 200 && r.identity))
 			return result
 		})
 	}
+	await run('warmup-budget-exhaustion', async () => {
+		await assert.rejects(speedtest({ ...base, stages: ['download'], adaptive: { ...adaptive, warmupDurationMs: 2000, maxDownloadBytes: 1 } }), { code: 'NETBLIP_NO_SAMPLE', stage: 'download' })
+		assert.ok(observed.length && observed.every(r => r.status === 200 && r.identity))
+		return { expectedNoSample: true }
+	})
+	await run('native-https-upload-status', async () => {
+		const statuses = []
+		const mbps = await measureAdaptiveUpload('https://speed.cloudflare.com/__up', { ...adaptive, timeoutMs: 8000 }, {
+			fetch: async (url, options) => {
+				assert.equal(new URL(url).protocol, 'https:')
+				const response = await uploadTransport(url, options)
+				statuses.push(response.status)
+				return response
+			},
+		})
+		assert.ok(mbps > 0 && statuses.length && statuses.every(status => status >= 200 && status < 300))
+		return { mbps, statuses }
+	})
 	await run('fast-discovery-and-signed-download', async () => {
 		const provider = await resolveProvider('fast', { timeoutMs: 12000 })
 		console.log(JSON.stringify({ resolvedProvider: provider.provider }))
