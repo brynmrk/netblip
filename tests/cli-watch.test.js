@@ -12,7 +12,7 @@ const cli = fileURLToPath(new URL('../bin/cli.js', import.meta.url))
 const secret = 'fixture-private-query'
 const windows = process.platform === 'win32'
 
-async function fixture(run, { stalled = false, history = [] } = {}) {
+async function fixture(run, { stalled = false, history = [], builtin = false } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'netblip-watch-'))
 	const historyFile = join(dir, 'history.json')
 	const configFile = join(dir, 'config.json')
@@ -39,18 +39,19 @@ async function fixture(run, { stalled = false, history = [] } = {}) {
 	writeFileSync(historyFile, JSON.stringify(history))
 	writeFileSync(configFile, JSON.stringify({
 		measurementMode: 'fixed', provider: 'cloudflare', latencySamples: 1, uploadSizeMB: 0.03125,
-		latencyUrl: base + '/latency?' + secret, downloadUrl: base + '/download?' + secret,
-		uploadUrl: base + '/upload?' + secret, historyFile,
+		...(builtin ? {} : { latencyUrl: base + '/latency?' + secret, downloadUrl: base + '/download?' + secret,
+		uploadUrl: base + '/upload?' + secret }), historyFile,
 		adaptive: { durationMs: 500, maxDownloadBytes: 32768, maxUploadBytes: 32768, maxUploadProbeBytes: 32768 },
 	}))
 	const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NETBLIP_|NODE_OPTIONS$)/i.test(key)))
 	Object.assign(env, { NETBLIP_CONFIG: configFile, NETBLIP_ADAPTIVE_DURATION_MS: '750', HOME: dir, USERPROFILE: dir })
+	if (builtin) env.NETBLIP_TEST_LOOPBACK = base
 	let child
 	let output = ''
 	let exited
 	try {
 		function start(args) {
-			child = spawn(process.execPath, [cli, ...args], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] })
+			child = spawn(process.execPath, [...(builtin ? ['--import', new URL('./fixtures/watch-loopback-provider.js', import.meta.url).href] : []), cli, ...args], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] })
 			child.stdout.setEncoding('utf8').on('data', value => { output += value })
 			child.stderr.setEncoding('utf8').on('data', value => { output += value })
 			exited = once(child, 'close')
@@ -150,4 +151,31 @@ test('fixed CLI watch aggregates last five comparable persisted runs and cancels
 		assert.equal(counts.upload, 5)
 		assert.ok(!output().includes('netblip — internet speed test'))
 	}, { history: mixed })
+})
+
+test('adaptive built-in watch filters mixed persisted cohorts before last five', { timeout: 65000 }, async () => {
+	const methodology = { mode: 'adaptive', version: 1, provider: 'cloudflare', durationMs: 250,
+		warmupDurationMs: 0, maxDownloadBytes: 32768, maxUploadBytes: 32768, maxUploadProbeBytes: 32768,
+		latencySamples: 1, endpoints: { latency: 'cloudflare', download: 'cloudflare', upload: 'cloudflare' } }
+	const old = { timestamp: '2020-01-01T00:00:00.000Z', download: 99999, upload: 99999, latency: { avg: 99999 }, provider: 'cloudflare', unit: 'Mbps' }
+	const mixed = [{ ...old, methodology }, old, { ...old, methodology: { ...methodology, durationMs: 500 } },
+		{ ...old, methodology: { ...methodology, endpoints: { ...methodology.endpoints, download: 'custom' } } }]
+	await fixture(async ({ start, waitFor, read, output, stop, counts }) => {
+		start(args)
+		await waitFor(() => output().includes('Last 5 runs avg:'), 55000)
+		const entries = read()
+		assert.equal(entries.length, 9)
+		const recent = entries.slice(-5)
+		for (const entry of recent) assert.deepEqual(entry.methodology, methodology)
+		const avg = key => (recent.reduce((sum, entry) => sum + entry[key], 0) / 5).toFixed(1)
+		const latency = Math.round(recent.reduce((sum, entry) => sum + entry.latency.avg, 0) / 5)
+		assert.ok(output().includes('Cohort: adaptive | Excluded: 3'))
+		assert.ok(output().includes('Last 5 runs avg: ↓ ' + avg('download') + ' Mbps  ↑ ' + avg('upload') + ' Mbps  ◉ ' + latency + 'ms'))
+		const [code] = await stop('SIGINT')
+		if (!windows) assert.equal(code, 0)
+		assert.deepEqual(read(), entries)
+		assert.equal(counts.latency, 5)
+		assert.equal(counts.download, 5)
+		assert.equal(counts.upload, 5)
+	}, { history: mixed, builtin: true })
 })
