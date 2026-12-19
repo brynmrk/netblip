@@ -43,6 +43,24 @@ Run tests in watch mode with `npm run test:watch`. To exercise the local CLI, us
 
 The maintainer reviews contributions and decides when they are ready. Changes enter main through pull requests and squash merges. A passing test suite alone does not establish real-world measurement accuracy.
 
+## Issue triage
+
+Maintainers classify issues after reviewing scope and reproducibility. Preserve existing labels and use the following conventions:
+
+| Dimension | Labels | Usage |
+| --- | --- | --- |
+| Type | `bug`, `enhancement`, `documentation`, `question`, `type: maintenance`, `type: tracking` | Primary purpose; add a second type only when useful. |
+| Priority | `priority: p0`, `priority: p1`, `priority: p2` | P0: urgent or prerequisite; P1: planned work; P2: lower-priority improvements. Assign after triage, not by default. |
+| Area | `area: governance`, `area: ci`, `area: cli`, `area: api`, `area: measurement`, `area: providers` | Affected subsystem; create additional area labels only when needed. |
+| Status | `status: needs verification`, `status: needs reproduction`, `status: blocked` | Temporary actionable states; remove when resolved. Open/closed state and linked PRs track completion. |
+| Community | `good first issue`, `help wanted` | Suitable newcomer work or contributions requested. |
+
+Keep existing `dependencies` and `javascript` labels for dependency automation; retain `duplicate`, `invalid` and `wontfix` for dispositions. Do not create version labels.
+
+Use GitHub release milestones for explicitly scheduled product work, following [ROADMAP.md](./ROADMAP.md). The current patch target is v0.2.3, followed by v0.3.0; consult the roadmap for subsequent plans. Assign a release milestone only when scope is agreed, and close it after publication and verification, not merely after merging code. Repository governance is tracked separately in [#26](https://github.com/brynmrk/netblip/issues/26) and does not require an npm release milestone.
+
+Issue forms can apply a default type or area label; maintainers refine classifications during triage. Do not assign priority automatically based on a reporter's choice.
+
 ## Releases
 
 The maintainer coordinates version bumps, release notes and tags according to the roadmap. Do not bump the package version or publish npm packages in ordinary contribution PRs unless the issue explicitly calls for release preparation. Publishing is handled by the repository's [npm Trusted Publishing workflow](./.github/workflows/publish.yml). A merged PR is not a published release.
