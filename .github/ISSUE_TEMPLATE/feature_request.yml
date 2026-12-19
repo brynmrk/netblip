@@ -1,0 +1,57 @@
+{
+  "name": "Feature request",
+  "description": "Suggest an improvement to NetBlip",
+  "title": "[Feature]: ",
+  "body": [
+    {
+      "type": "markdown",
+      "attributes": {
+        "value": "Search existing issues first. Do not include secrets, tokens, public IP addresses, or private endpoint URLs. Report vulnerabilities privately via the Security tab."
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "problem",
+      "attributes": {
+        "label": "Problem or use case",
+        "description": "What limitation are you trying to address?"
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "proposal",
+      "attributes": {
+        "label": "Proposed solution",
+        "description": "Describe the desired behavior or API."
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "alternatives",
+      "attributes": {
+        "label": "Alternatives and trade-offs",
+        "description": "What other approaches have you considered?"
+      },
+      "validations": {
+        "required": false
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "context",
+      "attributes": {
+        "label": "Additional context",
+        "description": "Examples, compatibility considerations, or related issues."
+      },
+      "validations": {
+        "required": false
+      }
+    }
+  ]
+}
