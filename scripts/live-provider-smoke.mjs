@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { speedtest } from '../src/index.js'
+import { resolveProvider } from '../src/providers.js'
+
+const home = mkdtempSync(join(tmpdir(), 'netblip-live-'))
+process.env.HOME = process.env.USERPROFILE = home
+process.env.NETBLIP_CONFIG = join(home, 'empty.json')
+const { writeFileSync } = await import('node:fs')
+writeFileSync(process.env.NETBLIP_CONFIG, '{}')
+const original = globalThis.fetch
+const warn = console.warn
+console.warn = () => console.log('provider warning (details redacted)')
+let failed = false
+let expectedUrl
+let observed = []
+globalThis.fetch = async (url, options) => {
+	const target = new URL(url)
+	const response = await original(url, options)
+	if (options?.redirect === 'error') {
+		const encoding = response.headers.get('content-encoding') ?? 'identity'
+		const preserved = expectedUrl === undefined || String(url) === expectedUrl
+		observed.push({ status: response.status, identity: encoding.toLowerCase() === 'identity', preserved })
+	}
+	return response
+}
+async function run(name, operation) {
+	const start = performance.now()
+	observed = []
+	try {
+		const result = await operation()
+		console.log(JSON.stringify({ name, ok: true, elapsedMs: Math.round(performance.now() - start), result, downloadResponses: observed }))
+	} catch (error) {
+		failed = true
+		console.log(JSON.stringify({ name, ok: false, elapsedMs: Math.round(performance.now() - start), code: error.code ?? null, stage: error.stage ?? null, type: error.name, downloadResponses: observed }))
+	}
+}
+const adaptive = { durationMs: 2000, maxDownloadBytes: 2097152, maxUploadBytes: 2097152, maxUploadProbeBytes: 262144 }
+const base = { measurementMode: 'adaptive', adaptive, latencySamples: 1, saveHistory: false, providerTimeoutMs: 12000, downloadTimeoutMs: 8000, uploadTimeoutMs: 8000 }
+try {
+	await run('cloudflare-fixed', async () => {
+		const result = await speedtest({ ...base, measurementMode: 'fixed', stages: ['download','upload'], downloadUrl: 'https://speed.cloudflare.com/__down?bytes=1048576', uploadSizeMB: 0.25 })
+		assert.ok(result.download > 0 && result.upload > 0)
+		return result
+	})
+	for (const warmupDurationMs of [0, 250]) {
+		await run('cloudflare-adaptive-warmup-' + warmupDurationMs, async () => {
+			const result = await speedtest({ ...base, stages: ['download','upload'], adaptive: { ...adaptive, warmupDurationMs } })
+			assert.ok(result.download > 0 && result.upload > 0)
+			assert.ok(observed.length && observed.every(r => r.status === 200 && r.identity))
+			return result
+		})
+	}
+	await run('fast-discovery-and-signed-download', async () => {
+		const provider = await resolveProvider('fast', { timeoutMs: 12000 })
+		console.log(JSON.stringify({ resolvedProvider: provider.provider }))
+		assert.equal(provider.provider, 'fast')
+		expectedUrl = provider.downloadUrl
+		try {
+			const result = await speedtest({ ...base, provider: 'cloudflare', stages: ['download'], downloadUrl: expectedUrl })
+			assert.ok(result.download > 0)
+			assert.ok(observed.length && observed.every(r => r.status === 200 && r.identity && r.preserved))
+			return { download: result.download, endpointCategory: 'fast-signed' }
+		} finally { expectedUrl = undefined }
+	})
+	await run('fast-public-routing', async () => {
+		const result = await speedtest({ ...base, provider: 'fast', stages: ['download','upload'] })
+		assert.equal(result.provider, 'fast')
+		assert.ok(result.download > 0 && result.upload > 0)
+		return { provider: result.provider, download: result.download, upload: result.upload }
+	})
+	await run('forced-fast-fallback', async () => {
+		const liveFetch = globalThis.fetch
+		globalThis.fetch = (url, options) => new URL(url).hostname === 'api.fast.com' ? Promise.resolve(new Response('', { status: 503 })) : liveFetch(url, options)
+		try {
+			const result = await speedtest({ ...base, provider: 'fast', stages: ['download'] })
+			assert.equal(result.provider, 'cloudflare')
+			assert.ok(result.download > 0)
+			return result
+		} finally { globalThis.fetch = liveFetch }
+	})
+	await run('cancellation', async () => {
+		const controller = new AbortController()
+		const timer = setTimeout(() => controller.abort(), 20)
+		try {
+			await assert.rejects(speedtest({ ...base, stages: ['download'], signal: controller.signal }), { code: 'NETBLIP_ABORTED' })
+			return { aborted: true }
+		} finally { clearTimeout(timer) }
+	})
+} finally {
+	globalThis.fetch = original
+	console.warn = warn
+	rmSync(home, { recursive: true, force: true })
+}
+if (failed) process.exitCode = 1
