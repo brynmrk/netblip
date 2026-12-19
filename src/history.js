@@ -117,3 +117,10 @@ export function computeTrends(entries) {
     unit: 'Mbps',
   };
 }
+
+// Select comparable runs before applying the rolling window.
+export function watchHistorySummary(entries) {
+  const cohort = selectHistoryCohort(entries);
+  const recent = cohort.slice(-5);
+  return { recent, excluded: entries.length - cohort.length, trends: computeTrends(recent) };
+}
