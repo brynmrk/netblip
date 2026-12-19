@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { resolveConfig } from '../src/config.js'
 import { speedtest, computeTrends } from '../src/index.js'
-import { selectHistoryCohort } from '../src/history.js'
+import { selectHistoryCohort, watchHistorySummary } from '../src/history.js'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
@@ -197,4 +197,15 @@ test('public adaptive Fast preserves signed target and reports fallback provider
 		}
 		rmSync(home, { recursive: true, force: true })
 	}
+})
+
+test('watch selects cohort before last five window and isolates custom endpoints', () => {
+	const entries = Array.from({ length: 7 }, (_, i) => entry(i + 1, methodology))
+	entries.splice(5, 0, entry(999), entry(999, { ...methodology, durationMs: 300 }))
+	const summary = watchHistorySummary(entries)
+	assert.deepEqual(summary.recent.map(e => e.download), [3, 4, 5, 6, 7])
+	assert.equal(summary.excluded, 2)
+	assert.equal(summary.trends.download.avg, 5)
+	const custom = entry(42, { ...methodology, endpoints: { ...methodology.endpoints, upload: 'custom' } })
+	assert.deepEqual(watchHistorySummary([...entries, custom]).recent, [custom])
 })
