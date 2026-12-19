@@ -170,16 +170,24 @@ test('native upload enforces 128 request cap independently of byte budget', { ti
 	})
 })
 
-test('early native response cannot acknowledge an unfinished large body', { timeout: 10000 }, async () => {
-	await withServer((req, res) => {
-		req.pause()
-		res.writeHead(200, { Connection: 'close' })
-		res.end()
-	}, async url => {
-		await assert.rejects(uploadTransport(url, {
-			body: new Uint8Array(8388608), headers: {}, awaitClose: true,
-		}), /before request body completion|closed before response|ECONNRESET|EPIPE/)
-	})
+test('early native response cannot acknowledge a deliberately unfinished body', { timeout: 5000 }, async () => {
+	const { request } = await import('node:http')
+	const controller = new AbortController()
+	const timer = setTimeout(() => controller.abort(), 3000)
+	try {
+		await withServer((req, res) => {
+			res.writeHead(200)
+			res.end()
+		}, async url => {
+			await assert.rejects(uploadTransport(url, {
+				body: new Uint8Array(1024), headers: {}, awaitClose: true, signal: controller.signal,
+			}, { httpRequest(url, opts, callback) {
+				const req = request(url, opts, callback)
+				req.end = () => req.flushHeaders()
+				return req
+			} }), /before request body completion/)
+		})
+	} finally { clearTimeout(timer) }
 })
 
 test('warmup cancellation waits for native request close before measured dispatch', { timeout: 10000 }, async () => {
@@ -277,4 +285,55 @@ test('streaming resource profile samples memory during bounded real transfer', {
 	console.log(JSON.stringify({ resourceProfile: 'loopback-download', budget, sent, peakBuffered, peakDeltaBytes: delta }))
 	// Broad regression guard, not a precise process memory guarantee.
 	assert.ok(delta.arrayBuffers < 128 * 1024 * 1024)
+})
+
+test('download shares byte budget across real warmup and measured responses', { timeout: 10000 }, async () => {
+	let requests = 0
+	const size = 65536
+	await withServer((req, res) => {
+		requests++
+		res.end(Buffer.alloc(size))
+	}, async url => {
+		// A single response exhausts the budget in warmup; no measured request allowed.
+		await assert.rejects(measureAdaptiveDownload(url, {
+			durationMs: 250, warmupDurationMs: 2000, timeoutMs: 4000, maxDownloadBytes: size,
+		}), { code: 'NETBLIP_NO_SAMPLE', stage: 'download' })
+		assert.equal(requests, 1)
+	})
+})
+
+test('isolated upload process profiles memory with exact native payload budget', { timeout: 20000 }, async () => {
+	const { execFile } = await import('node:child_process')
+	const { promisify } = await import('node:util')
+	const budget = 32 * 1024 * 1024
+	let bytes = 0
+	await withServer((req, res) => {
+		req.on('data', chunk => { bytes += chunk.length })
+		req.on('end', () => res.end())
+	}, async url => {
+		const moduleUrl = new URL('../src/adaptive-upload.js', import.meta.url).href
+		const script = `
+			import { measureAdaptiveUpload } from ${JSON.stringify(moduleUrl)}
+			const baseline = process.memoryUsage()
+			const peak = { ...baseline }
+			function sample() {
+				const current = process.memoryUsage()
+				for (const key of Object.keys(peak)) peak[key] = Math.max(peak[key], current[key])
+			}
+			const timer = setInterval(sample, 5)
+			try {
+				const mbps = await measureAdaptiveUpload(process.argv[1], {
+					durationMs: 10000, timeoutMs: 12000, maxUploadBytes: ${budget}, maxUploadProbeBytes: 1048576,
+				})
+				sample()
+				console.log(JSON.stringify({ mbps, peakDeltaBytes: Object.fromEntries(Object.keys(peak).map(key => [key, peak[key] - baseline[key]])) }))
+			} finally { clearInterval(timer) }
+		`
+		const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script, url], { timeout: 15000 })
+		const profile = JSON.parse(stdout)
+		assert.ok(profile.mbps > 0)
+		assert.equal(bytes, budget)
+		assert.ok(profile.peakDeltaBytes.arrayBuffers < 128 * 1024 * 1024)
+		console.log(JSON.stringify({ resourceProfile: 'isolated-upload', budget, bytes, ...profile }))
+	})
 })
