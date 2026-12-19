@@ -17,7 +17,8 @@
   },
   "scripts": {
     "test": "node --test",
-    "test:watch": "node --test --watch"
+    "test:watch": "node --test --watch",
+    "test:packed": "node scripts/packed-consumer.mjs"
   },
   "keywords": [
     "speedtest",
