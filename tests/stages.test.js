@@ -1,9 +1,10 @@
-import { jest } from '@jest/globals';
+import { describe, it, beforeEach, afterEach, after } from 'node:test';
+import { expect, each, fn, clearMocks, restoreGlobals } from './fixtures/native-helpers.js';
 import { speedtest } from '../src/index.js';
 import { resolveConfig } from '../src/config.js';
 
 function mockNetwork() {
-  global.fetch = jest.fn(async (url, options = {}) => {
+  global.fetch = fn(async (url, options = {}) => {
     if (options.method === 'HEAD') {
       return { ok: true, status: 200 };
     }
@@ -33,7 +34,7 @@ function mockNetwork() {
 describe('selective measurement stages', () => {
   beforeEach(() => mockNetwork());
 
-  it.each([
+  each([
     ['latency', 'HEAD', 'latency'],
     ['download', undefined, 'download'],
     ['upload', 'POST', 'upload'],
@@ -84,7 +85,7 @@ describe('selective measurement stages', () => {
     expect(result).toHaveProperty('upload');
   });
 
-  it.each([
+  each([
     null,
     [],
     'download',
@@ -104,3 +105,5 @@ describe('selective measurement stages', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 });
+
+afterEach(restoreGlobals);

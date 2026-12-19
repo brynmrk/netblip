@@ -1,4 +1,5 @@
-import { jest } from '@jest/globals';
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import { expect, each, fn, spyOn, clearMocks, restoreMocks, restoreGlobals } from './fixtures/native-helpers.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -12,20 +13,24 @@ import {
 } from './fixtures/fast-provider.js';
 
 describe('Fast.com token recovery and fallback', () => {
+  const originalHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   let cacheHome;
   let tokenPath;
 
   beforeEach(() => {
-    jest.resetModules();
     cacheHome = mkdtempSync(join(tmpdir(), 'netblip-fast-token-'));
     tokenPath = join(cacheHome, '.netblip', 'fast-token-cache.json');
-    jest.unstable_mockModule('os', () => ({ homedir: () => cacheHome }));
-    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    process.env.HOME = cacheHome;
+    process.env.USERPROFILE = cacheHome;
+    spyOn(console, 'warn').mockImplementation(() => {});
   });
 
   afterEach(() => {
-    jest.unstable_unmockModule('os');
-    jest.restoreAllMocks();
+    for (const [key, value] of Object.entries(originalHome)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    restoreGlobals();
+    restoreMocks();
     rmSync(cacheHome, { recursive: true, force: true });
   });
 
@@ -46,7 +51,7 @@ describe('Fast.com token recovery and fallback', () => {
   it('refreshes a revoked token even when the cache is fresh', async () => {
     storeToken('revokedToken');
     const apiTokens = [];
-    global.fetch = jest.fn(async (url) => {
+    global.fetch = fn(async (url) => {
       const href = String(url);
       if (href === 'https://fast.com/') return fastHomepage();
       if (href.endsWith('/app-abc123.js')) return fastBundle('replacementToken');
@@ -73,7 +78,7 @@ describe('Fast.com token recovery and fallback', () => {
     storeToken('staleToken', Date.now() - 48 * 60 * 60 * 1000);
     let scrapeCount = 0;
     const apiTokens = [];
-    global.fetch = jest.fn(async (url) => {
+    global.fetch = fn(async (url) => {
       const href = String(url);
       if (href === 'https://fast.com/') {
         scrapeCount++;
@@ -100,7 +105,7 @@ describe('Fast.com token recovery and fallback', () => {
   it('retries a freshly scraped token rejected by the API exactly once', async () => {
     let scrapeCount = 0;
     const apiTokens = [];
-    global.fetch = jest.fn(async (url) => {
+    global.fetch = fn(async (url) => {
       const href = String(url);
       if (href === 'https://fast.com/') return fastHomepage();
       if (href.endsWith('/app-abc123.js')) {
@@ -126,7 +131,7 @@ describe('Fast.com token recovery and fallback', () => {
   it('falls back to Cloudflare after a second rejection and clears the rejected cache', async () => {
     storeToken('badCachedToken');
     const apiTokens = [];
-    global.fetch = jest.fn(async (url) => {
+    global.fetch = fn(async (url) => {
       const href = String(url);
       if (href === 'https://fast.com/') return fastHomepage();
       if (href.endsWith('/app-abc123.js')) return fastBundle('alsoBadToken');
@@ -148,7 +153,7 @@ describe('Fast.com token recovery and fallback', () => {
 
   it('does not rescrape or invalidate cache on transient HTTP 503 failures', async () => {
     storeToken('goodCachedToken');
-    global.fetch = jest.fn(async (url) => {
+    global.fetch = fn(async (url) => {
       if (String(url).startsWith('https://api.fast.com/')) {
         return { ok: false, status: 503 };
       }
@@ -162,12 +167,12 @@ describe('Fast.com token recovery and fallback', () => {
     expect(cachedToken()).toBe('goodCachedToken');
   });
 
-  it.each([
+  each([
     ['missing bundle', fastHomepage(), null],
     ['malformed homepage', { ok: true, status: 200, text: async () => '<html></html>' }, null],
     ['malformed bundle', fastHomepage(), { ok: true, status: 200, text: async () => 'no token here' }],
   ])('falls back cleanly on a %s', async (_name, homeResponse, bundleResponse) => {
-    global.fetch = jest.fn(async (url) => {
+    global.fetch = fn(async (url) => {
       const href = String(url);
       if (href === 'https://fast.com/') return homeResponse;
       if (href.endsWith('/app-abc123.js') && bundleResponse) return bundleResponse;
@@ -182,13 +187,13 @@ describe('Fast.com token recovery and fallback', () => {
       .toHaveLength(0);
   });
 
-  it.each([
+  each([
     ['missing targets', { ok: true, status: 200, json: async () => ({}) }],
     ['empty targets', fastTargets([])],
     ['invalid targets', { ok: true, status: 200, json: async () => ({ targets: {} }) }],
     ['invalid JSON', { ok: true, status: 200, json: async () => { throw new SyntaxError('invalid json'); } }],
   ])('does not cache a token when the API returns %s', async (_name, apiResponse) => {
-    global.fetch = jest.fn(async (url) => {
+    global.fetch = fn(async (url) => {
       const href = String(url);
       if (href === 'https://fast.com/') return fastHomepage();
       if (href.endsWith('/app-abc123.js')) return fastBundle('notVerifiedToken');
@@ -205,7 +210,7 @@ describe('Fast.com token recovery and fallback', () => {
 
   it('rejects an unsafe CDN target URL instead of probing it', async () => {
     const maliciousUrl = 'https://example.nflxvideo.net.evil.invalid/range';
-    global.fetch = jest.fn(async (url) => {
+    global.fetch = fn(async (url) => {
       const href = String(url);
       if (href === 'https://fast.com/') return fastHomepage();
       if (href.endsWith('/app-abc123.js')) return fastBundle('validToken');
@@ -222,7 +227,7 @@ describe('Fast.com token recovery and fallback', () => {
   it('does not silently fall back after cancellation during token refresh', async () => {
     storeToken('revokedToken');
     const controller = new AbortController();
-    global.fetch = jest.fn(async (url) => {
+    global.fetch = fn(async (url) => {
       const href = String(url);
       if (href.startsWith('https://api.fast.com/')) return fastRejected(401);
       if (href === 'https://fast.com/') {

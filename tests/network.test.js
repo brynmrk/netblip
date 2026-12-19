@@ -1,4 +1,5 @@
-import { jest } from '@jest/globals';
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import { expect, each, fn, spyOn, clearMocks, restoreMocks, restoreGlobals } from './fixtures/native-helpers.js';
 import { withNetworkTimeout } from '../src/network.js';
 import { measureDownload } from '../src/download.js';
 import { measureUpload } from '../src/upload.js';
@@ -7,7 +8,7 @@ import { speedtest } from '../src/index.js';
 
 describe('network deadlines and cancellation', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    restoreMocks();
   });
 
   it('times out an uncooperative operation with a stage-specific error', async () => {
@@ -39,7 +40,7 @@ describe('network deadlines and cancellation', () => {
       stage: 'upload',
     });
 
-    const operation = jest.fn();
+    const operation = fn();
     await expect(withNetworkTimeout('upload', operation, {
       signal: controller.signal,
     })).rejects.toMatchObject({ code: 'NETBLIP_ABORTED' });
@@ -56,7 +57,7 @@ describe('network deadlines and cancellation', () => {
 
   it('times out a download stalled before response headers', async () => {
     let fetchSignal;
-    global.fetch = jest.fn((_url, options) => {
+    global.fetch = fn((_url, options) => {
       fetchSignal = options.signal;
       return new Promise(() => {});
     });
@@ -68,11 +69,11 @@ describe('network deadlines and cancellation', () => {
 
   it('cancels a stalled streaming reader on download timeout', async () => {
     const reader = {
-      read: jest.fn(() => new Promise(() => {})),
-      cancel: jest.fn(() => Promise.resolve()),
-      releaseLock: jest.fn(),
+      read: fn(() => new Promise(() => {})),
+      cancel: fn(() => Promise.resolve()),
+      releaseLock: fn(),
     };
-    global.fetch = jest.fn(async () => ({
+    global.fetch = fn(async () => ({
       ok: true,
       body: { getReader: () => reader },
     }));
@@ -84,25 +85,19 @@ describe('network deadlines and cancellation', () => {
   });
 
   it('times out a stalled upload before receiving acknowledgement', async () => {
-    const previousCrypto = global.crypto;
-    global.crypto = { getRandomValues: jest.fn() };
     let fetchSignal;
-    global.fetch = jest.fn((_url, options) => {
+    global.fetch = fn((_url, options) => {
       fetchSignal = options.signal;
       return new Promise(() => {});
     });
-    try {
-      await expect(measureUpload('https://example.com', 0.0001, { timeoutMs: 15 }))
-        .rejects.toMatchObject({ code: 'NETBLIP_TIMEOUT', stage: 'upload' });
-      expect(fetchSignal.aborted).toBe(true);
-    } finally {
-      global.crypto = previousCrypto;
-    }
+    await expect(measureUpload('https://example.com', 0.0001, { timeoutMs: 15 }))
+      .rejects.toMatchObject({ code: 'NETBLIP_TIMEOUT', stage: 'upload' });
+    expect(fetchSignal.aborted).toBe(true);
   });
 
   it('does not convert a timed-out CDN response body to a failed latency sample', async () => {
     let fetchSignal;
-    global.fetch = jest.fn(async (_url, options) => {
+    global.fetch = fn(async (_url, options) => {
       fetchSignal = options.signal;
       return { ok: true, status: 206, arrayBuffer: () => new Promise(() => {}) };
     });
@@ -114,7 +109,7 @@ describe('network deadlines and cancellation', () => {
 
   it('stops the complete speed test before another stage when caller aborts', async () => {
     const controller = new AbortController();
-    global.fetch = jest.fn(async () => ({ ok: true }));
+    global.fetch = fn(async () => ({ ok: true }));
 
     await expect(speedtest({
       latencySamples: 1,
@@ -127,3 +122,5 @@ describe('network deadlines and cancellation', () => {
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+afterEach(restoreGlobals);

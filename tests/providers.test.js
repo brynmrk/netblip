@@ -1,25 +1,30 @@
-import { jest } from '@jest/globals';
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import { expect, each, fn, spyOn, clearMocks, restoreMocks, restoreGlobals } from './fixtures/native-helpers.js';
 import { mkdtempSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 
 describe('resolveProvider', () => {
+  const originalHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   let cacheHome;
 
   beforeEach(() => {
-    jest.resetModules();
     cacheHome = mkdtempSync(join(tmpdir(), 'netblip-provider-test-'));
-    jest.unstable_mockModule('os', () => ({ homedir: () => cacheHome }));
+    process.env.HOME = cacheHome;
+    process.env.USERPROFILE = cacheHome;
   });
 
   afterEach(() => {
-    jest.unstable_unmockModule('os');
+    for (const [key, value] of Object.entries(originalHome)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    restoreGlobals();
     rmSync(cacheHome, { recursive: true, force: true });
-    jest.restoreAllMocks();
+    restoreMocks();
   });
 
   it('skips Fast targets whose probe returns an HTTP error', async () => {
-    global.fetch = jest.fn(async (url) => {
+    global.fetch = fn(async (url) => {
       const href = String(url);
 
       if (href === 'https://fast.com/') {
@@ -76,7 +81,7 @@ describe('resolveProvider', () => {
   });
 
   it('times out if Fast.com response body never settles', async () => {
-    global.fetch = jest.fn(async () => ({
+    global.fetch = fn(async () => ({
       ok: true,
       status: 200,
       text: () => new Promise(() => {}),
@@ -90,7 +95,7 @@ describe('resolveProvider', () => {
 
   it('does not fall back to Cloudflare after explicit provider cancellation', async () => {
     const controller = new AbortController();
-    global.fetch = jest.fn(() => new Promise(() => {}));
+    global.fetch = fn(() => new Promise(() => {}));
 
     const { resolveProvider } = await import('../src/providers.js');
     const request = resolveProvider('fast', {
@@ -108,8 +113,8 @@ describe('resolveProvider', () => {
   });
 
   it('falls back rather than selecting a CDN that ignores the Range header', async () => {
-    const drain = jest.fn();
-    global.fetch = jest.fn(async (url) => {
+    const drain = fn();
+    global.fetch = fn(async (url) => {
       const href = String(url);
       if (href === 'https://fast.com/') return {
         ok: true, text: async () => '<script src="/app-abc123.js"></script>',
@@ -123,7 +128,7 @@ describe('resolveProvider', () => {
       return { ok: true, status: 200, arrayBuffer: drain };
     });
 
-    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    spyOn(console, 'warn').mockImplementation(() => {});
     const { resolveProvider } = await import('../src/providers.js');
     const provider = await resolveProvider('fast');
     expect(provider.provider).toBe('cloudflare');
@@ -132,7 +137,7 @@ describe('resolveProvider', () => {
   });
 
   it('reports Cloudflare when a Fast test falls back completely', async () => {
-    global.fetch = jest.fn(async (url) => {
+    global.fetch = fn(async (url) => {
       const href = String(url);
 
       if (href === 'https://fast.com/') {
@@ -163,7 +168,7 @@ describe('resolveProvider', () => {
 
       throw new Error(`Unexpected fetch: ${href}`);
     });
-    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    spyOn(console, 'warn').mockImplementation(() => {});
     const progressEvents = [];
     const historyPath = join(cacheHome, 'history.json');
 

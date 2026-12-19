@@ -1,14 +1,15 @@
-import { jest } from '@jest/globals';
+import { describe, it, beforeEach, afterEach, after } from 'node:test';
+import { expect, each, fn, spyOn, clearMocks, restoreMocks, restoreGlobals } from './fixtures/native-helpers.js';
 import { measureLatency } from '../src/latency.js';
 
 // Mock fetch globally
-const mockFetch = jest.fn();
+const mockFetch = fn();
 global.fetch = mockFetch;
-global.performance = { now: jest.fn() };
+global.performance = { now: fn() };
 
 describe('measureLatency', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    clearMocks();
   });
 
   it('returns avg/min/max/jitter rounded to integers', async () => {
@@ -76,7 +77,7 @@ describe('measureLatency', () => {
 
   it('rejects CDN servers that ignore byte range requests', async () => {
     performance.now.mockReturnValue(0);
-    const drain = jest.fn();
+    const drain = fn();
     mockFetch.mockResolvedValue({ ok: true, status: 200, arrayBuffer: drain });
 
     await expect(measureLatency('https://cdn.nflxvideo.net/file', 1))
@@ -86,7 +87,7 @@ describe('measureLatency', () => {
 
   it('rejects an invalid Content-Range and avoids response buffering', async () => {
     performance.now.mockReturnValue(0);
-    const drain = jest.fn();
+    const drain = fn();
     mockFetch.mockResolvedValue({
       ok: true,
       status: 206,
@@ -106,3 +107,5 @@ describe('measureLatency', () => {
       .rejects.toThrow('All latency probes failed');
   });
 });
+
+after(restoreGlobals);

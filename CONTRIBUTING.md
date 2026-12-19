@@ -20,7 +20,7 @@ npm ci
 npm test
 ```
 
-Replace YOUR-USERNAME with your GitHub username for a fork. The project uses Node.js ESM and Jest. CI tests Node.js 18, 22 and 24; use a maintained Node.js release for local development where possible.
+Replace YOUR-USERNAME with your GitHub username for a fork. The project uses Node.js ESM and Node.js native test runner. CI tests Node.js 18, 22 and 24; use a maintained Node.js release for local development where possible.
 
 Run tests in watch mode with `npm run test:watch`. To exercise the local CLI, use `node bin/cli.js --help` or `node bin/cli.js --only latency`. Live measurements use network bandwidth and contact external providers.
 

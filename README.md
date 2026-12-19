@@ -208,7 +208,7 @@ npm ci
 npm test
 ```
 
-GitHub Actions runs the Jest suite on Node.js 18, 22, and 24. Tests use mocked network responses; passing unit tests are not a guarantee of real-world throughput accuracy.
+GitHub Actions runs the Node.js native test runner suite on Node.js 18, 22, and 24. Tests use mocked network responses; passing unit tests are not a guarantee of real-world throughput accuracy.
 
 ## License
 

@@ -1,12 +1,13 @@
-import { jest } from '@jest/globals';
+import { describe, it, beforeEach, afterEach, after } from 'node:test';
+import { expect, each, fn, clearMocks, restoreGlobals } from './fixtures/native-helpers.js';
 import { measureUpload } from '../src/upload.js';
 
-const mockFetch = jest.fn();
+const mockFetch = fn();
 global.fetch = mockFetch;
-global.performance = { now: jest.fn() };
+global.performance = { now: fn() };
 
 describe('measureUpload', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => clearMocks());
 
   it('calculates Mbps from payload size and elapsed time', async () => {
     // sizeMB=10 → 10 * 1000 * 1000 bytes (decimal) → 10,000,000 bytes
@@ -40,3 +41,5 @@ describe('measureUpload', () => {
     await expect(measureUpload('https://example.com/upload', 1)).rejects.toThrow('500');
   });
 });
+
+after(restoreGlobals);

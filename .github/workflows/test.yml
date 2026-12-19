@@ -31,6 +31,8 @@ jobs:
         run: npm ci
       - name: Run tests
         run: npm test
+      - name: Native watch mode smoke test
+        run: node scripts/watch-smoke.cjs
 
   windows:
     name: Windows tests (${{ matrix.node-version }})
@@ -52,6 +54,8 @@ jobs:
         run: npm ci
       - name: Run tests
         run: npm test
+      - name: Native watch mode smoke test
+        run: node scripts/watch-smoke.cjs
       - name: Windows process and CLI smoke tests
         run: node scripts/windows-smoke.cjs
 
