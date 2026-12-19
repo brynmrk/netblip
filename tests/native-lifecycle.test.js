@@ -1,13 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { createServer as createHttpsServer, request as httpsRequest } from 'node:https'
+import { uploadTransport } from '../src/upload-transport.js'
 import { once } from 'node:events'
 import { measureAdaptiveDownload } from '../src/adaptive-download.js'
 import { measureAdaptiveUpload } from '../src/adaptive-upload.js'
 
-async function withServer(handler, run) {
+async function withServer(handler, run, tls) {
 	const sockets = new Set()
-	const server = createServer(handler)
+	const server = tls ? createHttpsServer(tls, handler) : createServer(handler)
 	server.on('connection', socket => {
 		sockets.add(socket)
 		socket.once('close', () => sockets.delete(socket))
@@ -15,7 +17,7 @@ async function withServer(handler, run) {
 	server.listen(0, '127.0.0.1')
 	await once(server, 'listening')
 	try {
-		await run('http://127.0.0.1:' + server.address().port)
+		await run((tls ? 'https://' : 'http://') + '127.0.0.1:' + server.address().port)
 	} finally {
 		for (const socket of sockets) socket.destroy()
 		await new Promise(resolve => server.close(resolve))
@@ -62,7 +64,7 @@ test('native upload stops stalled acknowledgement at measured deadline', { timeo
 		await assert.rejects(measureAdaptiveUpload(url, {
 			durationMs: 250, timeoutMs: 2000, maxUploadBytes: 65536,
 		}), { code: 'NETBLIP_NO_SAMPLE', stage: 'upload' })
-		await closure
+		await waitForClose(closure)
 		assert.ok(received <= 65536)
 	})
 })
@@ -89,7 +91,7 @@ test('streaming download cancels a throttled response at byte cap', { timeout: 5
 		assert.ok(await measureAdaptiveDownload(url, {
 			durationMs: 1000, timeoutMs: 3000, maxDownloadBytes: 8192,
 		}) > 0)
-		await closure
+		await waitForClose(closure)
 	})
 })
 
@@ -105,6 +107,63 @@ test('external cancellation after native upload reaches server closes response',
 			durationMs: 1000, timeoutMs: 3000, maxUploadBytes: 65536,
 			signal: controller.signal,
 		}), { code: 'NETBLIP_ABORTED', stage: 'upload' })
-		await closure
+		await waitForClose(closure)
+	})
+})
+
+async function waitForClose(closure) {
+	let timer
+	try {
+		await Promise.race([closure, new Promise((_, reject) => {
+			timer = setTimeout(() => reject(new Error('Socket close not observed')), 1500)
+		})])
+	} finally { clearTimeout(timer) }
+}
+
+// Public test-only key; never used outside loopback fixtures.
+const key = `-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQghJbSmPfPh5BjlRF1
+q7SRGvTd9QQ35mlUcNZvnNkAffuhRANCAATjeiVzX464mfhNdT1frOPeFxY7kf1t
+N/eHoKZwEXgvKBuS9KE5fU3Kv7rlKfZGw08kWc+q5/Owe7QwyUs16A4/
+-----END PRIVATE KEY-----`
+const cert = `-----BEGIN CERTIFICATE-----
+MIIBmTCCAT+gAwIBAgIURC3gJDOlBjFQGCaJhA4S1T5xIJMwCgYIKoZIzj0EAwIw
+FDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MTIxOTA3NTA1MFoXDTM2MTIxNjA3
+NTA1MFowFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZIzj0D
+AQcDQgAE43olc1+OuJn4TXU9X6zj3hcWO5H9bTf3h6CmcBF4LygbkvShOX1Nyr+6
+5Sn2RsNPJFnPqufzsHu0MMlLNegOP6NvMG0wHQYDVR0OBBYEFHPE09AV6YdHWY9c
+ftFc34NW0jxyMB8GA1UdIwQYMBaAFHPE09AV6YdHWY9cftFc34NW0jxyMA8GA1Ud
+EwEB/wQFMAMBAf8wGgYDVR0RBBMwEYIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49
+BAMCA0gAMEUCIQCxPUsKv8cFFNVnKuzF+WZcmR4i8yWOd+VYNbfSj1u4RAIgQFzM
+FiCJ8ohOaKUAza6nN383Z+t1bicL5V192eeYMFI=
+-----END CERTIFICATE-----`
+
+test('native HTTPS upload uses scoped trust and acknowledges bounded payload', { timeout: 5000 }, async () => {
+	let bytes = 0
+	await withServer((req, res) => {
+		req.on('data', chunk => { bytes += chunk.length })
+		req.on('end', () => res.end('ok'))
+	}, async url => {
+		const result = await measureAdaptiveUpload(url, {
+			durationMs: 1000, timeoutMs: 3000, maxUploadBytes: 65536,
+		}, { fetch: (target, options) => uploadTransport(target, options, {
+			httpsRequest: (url, opts, callback) => httpsRequest(url, { ...opts, ca: cert }, callback),
+		}) })
+		assert.ok(result > 0)
+		assert.equal(bytes, 65536)
+	}, { key, cert })
+})
+
+test('native upload enforces 128 request cap independently of byte budget', { timeout: 10000 }, async () => {
+	let requests = 0
+	await withServer((req, res) => {
+		requests++
+		req.resume()
+		req.on('end', () => res.end())
+	}, async url => {
+		assert.ok(await measureAdaptiveUpload(url, {
+			durationMs: 5000, timeoutMs: 8000, maxUploadBytes: 1024, maxUploadProbeBytes: 1,
+		}) > 0)
+		assert.equal(requests, 128)
 	})
 })
