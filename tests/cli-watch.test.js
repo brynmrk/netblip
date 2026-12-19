@@ -38,7 +38,7 @@ async function fixture(run, { stalled = false, history = [] } = {}) {
 	const base = 'http://127.0.0.1:' + server.address().port
 	writeFileSync(historyFile, JSON.stringify(history))
 	writeFileSync(configFile, JSON.stringify({
-		measurementMode: 'fixed', provider: 'cloudflare', latencySamples: 1,
+		measurementMode: 'fixed', provider: 'cloudflare', latencySamples: 1, uploadSizeMB: 0.03125,
 		latencyUrl: base + '/latency?' + secret, downloadUrl: base + '/download?' + secret,
 		uploadUrl: base + '/upload?' + secret, historyFile,
 		adaptive: { durationMs: 500, maxDownloadBytes: 32768, maxUploadBytes: 32768, maxUploadProbeBytes: 32768 },
@@ -64,7 +64,13 @@ async function fixture(run, { stalled = false, history = [] } = {}) {
 			}
 		}
 		await run({ start, waitFor, counts, read: () => JSON.parse(readFileSync(historyFile, 'utf8')), output: () => output,
-			stop: async signal => { child.kill(signal); return exited } })
+			stop: async signal => {
+				const start = Date.now()
+				child.kill(signal)
+				const result = await exited
+				assert.ok(Date.now() - start < 5000, 'Shutdown exceeded five seconds')
+				return result
+			} })
 	} finally {
 		if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
 		if (exited) await exited
@@ -109,6 +115,9 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 			const [code] = await stop(signal)
 			if (!windows) { assert.equal(code, 0); assert.match(output(), /Watch mode stopped after 1 run/) }
 			assert.deepEqual(read(), [])
+			assert.equal(counts.download, 1)
+			assert.equal(counts.latency, 1)
+			assert.ok(!output().includes('netblip — internet speed test'))
 			assert.equal(counts.upload, 0)
 			// Socket closure can be delivered after the child exit event.
 			const end = Date.now() + 2000
@@ -117,3 +126,28 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 		}, { stalled: true })
 	})
 }
+
+test('fixed CLI watch aggregates last five comparable persisted runs and cancels idle timer', { timeout: 65000 }, async () => {
+	const old = { timestamp: '2020-01-01T00:00:00.000Z', download: 99999, upload: 99999, latency: { avg: 99999 }, provider: 'cloudflare', unit: 'Mbps' }
+	const mixed = [{ ...old }, { ...old, methodology: { mode: 'adaptive', version: 1 } }, { ...old }]
+	await fixture(async ({ start, waitFor, read, output, stop, counts }) => {
+		start(['--watch', '10'])
+		await waitFor(() => output().includes('Last 5 runs avg:'), 55000)
+		await waitFor(() => (output().match(/Next run in/g) ?? []).length === 5)
+		const entries = read()
+		assert.equal(entries.length, 8)
+		const recent = entries.slice(-5)
+		assert.ok(recent.every(entry => !entry.methodology))
+		const avg = key => (recent.reduce((sum, entry) => sum + entry[key], 0) / 5).toFixed(1)
+		const latency = Math.round(recent.reduce((sum, entry) => sum + entry.latency.avg, 0) / 5)
+		assert.ok(output().includes('Cohort: fixed | Excluded: 1'))
+		assert.ok(output().includes('Last 5 runs avg: ↓ ' + avg('download') + ' Mbps  ↑ ' + avg('upload') + ' Mbps  ◉ ' + latency + 'ms'))
+		const [code] = await stop('SIGTERM')
+		if (!windows) { assert.equal(code, 0); assert.match(output(), /Watch mode stopped after 5 runs/) }
+		assert.deepEqual(read(), entries)
+		assert.equal(counts.latency, 5)
+		assert.equal(counts.download, 5)
+		assert.equal(counts.upload, 5)
+		assert.ok(!output().includes('netblip — internet speed test'))
+	}, { history: mixed })
+})
