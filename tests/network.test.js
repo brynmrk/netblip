@@ -85,20 +85,14 @@ describe('network deadlines and cancellation', () => {
   });
 
   it('times out a stalled upload before receiving acknowledgement', async () => {
-    const previousCrypto = global.crypto;
-    global.crypto = { getRandomValues: fn() };
     let fetchSignal;
     global.fetch = fn((_url, options) => {
       fetchSignal = options.signal;
       return new Promise(() => {});
     });
-    try {
-      await expect(measureUpload('https://example.com', 0.0001, { timeoutMs: 15 }))
-        .rejects.toMatchObject({ code: 'NETBLIP_TIMEOUT', stage: 'upload' });
-      expect(fetchSignal.aborted).toBe(true);
-    } finally {
-      global.crypto = previousCrypto;
-    }
+    await expect(measureUpload('https://example.com', 0.0001, { timeoutMs: 15 }))
+      .rejects.toMatchObject({ code: 'NETBLIP_TIMEOUT', stage: 'upload' });
+    expect(fetchSignal.aborted).toBe(true);
   });
 
   it('does not convert a timed-out CDN response body to a failed latency sample', async () => {
