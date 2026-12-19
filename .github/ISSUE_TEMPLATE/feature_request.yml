@@ -53,5 +53,8 @@
         "required": false
       }
     }
+  ],
+  "labels": [
+    "enhancement"
   ]
 }
