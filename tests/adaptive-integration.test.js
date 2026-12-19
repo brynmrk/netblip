@@ -141,3 +141,60 @@ test('public adaptive upload and persisted metadata exclude endpoint secrets', a
 		rmSync(dir, { recursive: true, force: true })
 	}
 })
+
+test('public adaptive Cloudflare bounds built-in requests but preserves explicit overrides', async () => {
+	const original = globalThis.fetch
+	const urls = []
+	globalThis.fetch = async (url, options) => {
+		urls.push(String(url))
+		assert.equal(options.headers['Accept-Encoding'], 'identity')
+		assert.equal(options.redirect, 'error')
+		return new Response(new Uint8Array(100))
+	}
+	try {
+		const options = { measurementMode: 'adaptive', stages: ['download'], adaptive: { maxDownloadBytes: 150 } }
+		await speedtest(options)
+		assert.deepEqual(urls, ['https://speed.cloudflare.com/__down?bytes=150', 'https://speed.cloudflare.com/__down?bytes=50'])
+		urls.length = 0
+		await speedtest({ ...options, downloadUrl: 'https://speed.cloudflare.com/__down?bytes=999&token=fixture' })
+		assert.deepEqual(urls, Array(2).fill('https://speed.cloudflare.com/__down?bytes=999&token=fixture'))
+	} finally { globalThis.fetch = original }
+})
+
+test('public adaptive Fast preserves signed target and reports fallback provider', async () => {
+	const original = globalThis.fetch
+	const originalWarn = console.warn
+	const home = mkdtempSync(join(tmpdir(), 'netblip-fast-'))
+	const env = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
+	const signed = 'https://fixture.nflxvideo.net/file?token=secret&x=1'
+	const urls = []
+	let fallback = false
+	process.env.HOME = process.env.USERPROFILE = home
+	console.warn = () => {}
+	globalThis.fetch = async (url, options) => {
+		const href = String(url)
+		if (href === 'https://fast.com/') return new Response('<script src="/app-abc123.js"></script>')
+		if (href === 'https://fast.com/app-abc123.js') return new Response('token: "fixture123"')
+		if (href.startsWith('https://api.fast.com/')) return fallback ? new Response('', { status: 503 }) : new Response(JSON.stringify({ targets: [{ url: signed }] }))
+		if (options.headers?.Range) return new Response(new Uint8Array(1), { status: 206, headers: { 'Content-Range': 'bytes 0-0/100', 'Content-Length': '1' } })
+		urls.push(href)
+		return new Response(new Uint8Array(100))
+	}
+	try {
+		const options = { provider: 'fast', measurementMode: 'adaptive', stages: ['download'], adaptive: { maxDownloadBytes: 150 } }
+		assert.equal((await speedtest(options)).provider, 'fast')
+		assert.deepEqual(urls, [signed, signed])
+		urls.length = 0
+		fallback = true
+		assert.equal((await speedtest(options)).provider, 'cloudflare')
+		assert.deepEqual(urls, ['https://speed.cloudflare.com/__down?bytes=150', 'https://speed.cloudflare.com/__down?bytes=50'])
+	} finally {
+		globalThis.fetch = original
+		console.warn = originalWarn
+		for (const [key, value] of Object.entries(env)) {
+			if (value === undefined) delete process.env[key]
+			else process.env[key] = value
+		}
+		rmSync(home, { recursive: true, force: true })
+	}
+})
