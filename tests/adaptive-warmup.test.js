@@ -146,3 +146,44 @@ test('upload waits for late warmup response disposal before measurement', async 
 	assert.deepEqual(dispatches, [0, 150])
 	assert.equal(clock.pending(), 0)
 })
+
+test('native upload warmup cancellation waits for request close', async () => {
+	const { EventEmitter } = await import('node:events')
+	const { uploadTransport } = await import('../src/upload-transport.js')
+	const req = new EventEmitter()
+	const res = new EventEmitter()
+	req.destroy = res.destroy = () => {}
+	res.statusCode = 200
+	req.end = () => { req.emit('finish'); req.emit('response', res) }
+	const response = await uploadTransport('http://example.invalid', {
+		body: new Uint8Array(1), headers: {}, awaitClose: true,
+	}, { httpRequest(url, options, callback) {
+		req.on('response', callback)
+		return req
+	} })
+	let done = false
+	const cleanup = response.body.cancel().then(() => { done = true })
+	await Promise.resolve()
+	assert.equal(done, false)
+	req.emit('close')
+	await cleanup
+	assert.equal(done, true)
+})
+
+test('native upload warmup error waits for request close', async () => {
+	const { EventEmitter } = await import('node:events')
+	const { uploadTransport } = await import('../src/upload-transport.js')
+	const req = new EventEmitter()
+	req.destroy = () => {}
+	req.end = () => req.emit('error', new Error('fixture reset'))
+	let done = false
+	const result = uploadTransport('http://example.invalid', {
+		body: new Uint8Array(1), headers: {}, awaitClose: true,
+	}, { httpRequest: () => req })
+	const rejected = assert.rejects(result, /fixture reset/).then(() => { done = true })
+	await Promise.resolve()
+	assert.equal(done, false)
+	req.emit('close')
+	await rejected
+	assert.equal(done, true)
+})
