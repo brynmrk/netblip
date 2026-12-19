@@ -36,7 +36,7 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           TAG="${RELEASE_TAG:-$INPUT_TAG}"
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "::error::Invalid release tag: $TAG"
             exit 1
           fi
@@ -45,8 +45,10 @@ jobs:
       - name: Check out the release tag
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.version.outputs.tag }}
+          ref: refs/tags/${{ steps.version.outputs.tag }}
           persist-credentials: false
+      - name: Verify checkout matches workflow source commit
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Verify GitHub release exists
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,9 +79,33 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if npm view "netblip@$RELEASE_VERSION" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
-            echo "netblip@$RELEASE_VERSION is already published; skipping."
+          set -euo pipefail
+          registry_metadata="$(npm view netblip versions dist-tags --json --registry=https://registry.npmjs.org)"
+          decision="$(printf '%s' "$registry_metadata" | node --input-type=commonjs -e '
+            const metadata = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            const version = process.env.RELEASE_VERSION;
+            if (!Array.isArray(metadata.versions)) throw Error("Missing registry versions");
+            if (metadata.versions.includes(version)) {
+              console.log("skip");
+            } else {
+              const stable = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+              const latest = metadata["dist-tags"]?.latest;
+              if (typeof latest !== "string" || !stable.test(latest) || !stable.test(version) || !metadata.versions.includes(latest)) {
+                throw Error("Invalid registry latest or candidate version");
+              }
+              const candidateParts = version.split(".").map(BigInt);
+              const latestParts = latest.split(".").map(BigInt);
+              const difference = candidateParts.findIndex((part, index) => part !== latestParts[index]);
+              if (difference === -1 || candidateParts[difference] < latestParts[difference]) {
+                throw Error("Refusing to move latest backwards");
+              }
+              console.log("publish");
+            }
+          ')"
+          if [[ "$decision" == skip ]]; then
+            echo "netblip@$RELEASE_VERSION is already published; skipping. Verify existing provenance separately."
             exit 0
           fi
+          test "$decision" = publish
           # npm obtains a short-lived OIDC token; provenance is automatic.
           npm publish --access public --tag latest
