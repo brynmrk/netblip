@@ -30,7 +30,7 @@ export function loadHistory(historyPath) {
  * @param {object} result - NetblipResult
  * @param {string} [historyPath]
  */
-export function saveResult(result, historyPath) {
+export function saveResult(result, historyPath, methodology) {
   const path = getHistoryPath(historyPath);
 
   // Ensure directory exists
@@ -38,7 +38,7 @@ export function saveResult(result, historyPath) {
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
 
   const history = loadHistory(path);
-  history.push({ ...result, timestamp: new Date().toISOString() });
+  history.push({ ...result, ...(methodology ? { methodology } : {}), timestamp: new Date().toISOString() });
   writeFileSync(path, JSON.stringify(history, null, 2), 'utf8');
   return path;
 }
@@ -50,7 +50,23 @@ export function saveResult(result, historyPath) {
  * @param {object[]} entries
  * @returns {object|null}
  */
+export function selectHistoryCohort(entries) {
+  if (!entries?.length) return [];
+  const latest = entries[entries.length - 1];
+  const metadata = latest.methodology;
+  if (!metadata || metadata.mode === 'fixed') return entries.filter(e => !e.methodology || e.methodology.mode === 'fixed');
+  if (metadata.mode !== 'adaptive' || metadata.version !== 1 || !metadata.endpoints || Object.values(metadata.endpoints).includes('custom')) return [latest];
+  function key(m) {
+    if (!m || m.mode !== 'adaptive' || m.version !== 1 || !m.endpoints) return null;
+    return JSON.stringify([m.mode, m.version, m.provider, m.durationMs, m.warmupDurationMs,
+      m.maxDownloadBytes, m.maxUploadBytes, m.maxUploadProbeBytes, m.latencySamples,
+      m.endpoints.latency, m.endpoints.download, m.endpoints.upload]);
+  }
+  return entries.filter(e => key(e.methodology) === key(metadata));
+}
+
 export function computeTrends(entries) {
+  entries = selectHistoryCohort(entries);
   if (!entries || entries.length === 0) return null;
 
   const avg = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
