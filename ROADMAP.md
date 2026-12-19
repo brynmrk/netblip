@@ -66,7 +66,7 @@ Published December 19, 2026 from commit `6cf7d55cdf1c4b1c21fa99e2482291ef52263d6
 
 ## v0.4.0 — Connection quality
 
-**Implementation tracker:** 4/10 issues closed. [#78 accepted](https://github.com/brynmrk/netblip/issues/78#issuecomment-7869653778), [#79 accepted](https://github.com/brynmrk/netblip/issues/79#issuecomment-7870073874), [#80 accepted](https://github.com/brynmrk/netblip/issues/80#issuecomment-7870370847), [#81 accepted](https://github.com/brynmrk/netblip/issues/81#issuecomment-7870662157); #82 is next. GitHub issue states are authoritative; update this section when scope, dependencies or completion change. Each issue lists acceptance criteria and regression constraints. No version bump until separate release preparation.
+**Implementation tracker:** 5/10 issues closed. [#78 accepted](https://github.com/brynmrk/netblip/issues/78#issuecomment-7869653778), [#79 accepted](https://github.com/brynmrk/netblip/issues/79#issuecomment-7870073874), [#80 accepted](https://github.com/brynmrk/netblip/issues/80#issuecomment-7870370847), [#81 accepted](https://github.com/brynmrk/netblip/issues/81#issuecomment-7870662157), [#82 accepted](https://github.com/brynmrk/netblip/issues/82#issuecomment-7870944753); #83 is next. GitHub issue states are authoritative; update this section when scope, dependencies or completion change. Each issue lists acceptance criteria and regression constraints. No version bump until separate release preparation.
 
 | Order | Issue | Deliverable | Depends on |
 | --- | --- | --- | --- |
