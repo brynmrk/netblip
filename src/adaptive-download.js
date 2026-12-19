@@ -1,8 +1,9 @@
 import { NetworkAbortError, NetworkTimeoutError } from './network.js'
+import { createLoadedLatencySampler, validateLoadedLatencyOptions } from './loaded-latency.js'
 
 // Internal stage API; public configuration integration belongs to #49.
 export async function measureAdaptiveDownload(url, options = {}, dependencies = {}) {
-	const { durationMs = 5000, warmupDurationMs = 0, maxDownloadBytes = 52428800, timeoutMs = 60000, signal, builtinCloudflare = false } = options
+	const { durationMs = 5000, warmupDurationMs = 0, maxDownloadBytes = 52428800, timeoutMs = 60000, signal, builtinCloudflare = false, loadedLatency } = options
 	const { now = () => performance.now(), fetch: transport = globalThis.fetch, setTimeout: schedule = globalThis.setTimeout, clearTimeout: clear = globalThis.clearTimeout } = dependencies
 	if (!Number.isSafeInteger(durationMs) || durationMs < 250 || durationMs > 30000 ||
 		!Number.isSafeInteger(maxDownloadBytes) || maxDownloadBytes < 1 || maxDownloadBytes > 104857600 ||
@@ -10,6 +11,7 @@ export async function measureAdaptiveDownload(url, options = {}, dependencies = 
 		!Number.isSafeInteger(timeoutMs) || timeoutMs <= durationMs + warmupDurationMs || timeoutMs > 2147483647) {
 		throw new RangeError('Invalid adaptive download limits')
 	}
+	if (loadedLatency !== undefined) validateLoadedLatencyOptions(loadedLatency)
 	if (signal?.aborted) throw new NetworkAbortError('download', signal.reason)
 	const stageStart = now()
 	let requests = 0
@@ -23,6 +25,9 @@ export async function measureAdaptiveDownload(url, options = {}, dependencies = 
 		const planned = new Error('Measurement deadline')
 		const start = warmup || !warmupDurationMs ? stageStart : now()
 		const deadline = start + phaseDuration
+		const sampler = !warmup && loadedLatency !== undefined ? createLoadedLatencySampler(loadedLatency, {
+			now, setTimeout: schedule, clearTimeout: clear, signal, deadlineMs: Math.min(deadline, stageStart + timeoutMs),
+		}) : null
 		let stoppedAt
 		let rejectPending
 		let inFlight
@@ -49,6 +54,7 @@ export async function measureAdaptiveDownload(url, options = {}, dependencies = 
 		function terminate(reason) {
 			if (controller.signal.aborted) return
 			stoppedAt = now()
+			sampler?.stop(stoppedAt)
 			const reject = rejectPending
 			rejectPending = undefined
 			controller.abort(reason)
@@ -104,6 +110,7 @@ export async function measureAdaptiveDownload(url, options = {}, dependencies = 
 						pendingRead = undefined
 						check()
 						if (chunk.done) {
+							sampler?.close(now())
 							completed = true
 							if (!probeBytes) throw new Error('Empty adaptive download response')
 							if (requests === 128) stoppedAt = now()
@@ -112,9 +119,13 @@ export async function measureAdaptiveDownload(url, options = {}, dependencies = 
 						const accepted = Math.min(chunk.value.byteLength, maxDownloadBytes - bytes)
 						bytes += accepted
 						probeBytes += accepted
-						if (bytes === maxDownloadBytes) stoppedAt = now()
+						if (bytes === maxDownloadBytes) {
+							stoppedAt = now()
+							sampler?.stop(stoppedAt)
+						} else if (accepted > 0) sampler?.open()
 					}
 				} finally {
+					sampler?.close(now())
 					if (!completed) dispose(current)
 					if (pendingRead) {
 						// A noncooperative read must not delay settlement. Release when it settles.
@@ -128,6 +139,7 @@ export async function measureAdaptiveDownload(url, options = {}, dependencies = 
 			if (now() >= stageStart + timeoutMs) throw new NetworkTimeoutError('download', timeoutMs)
 			if (error !== planned) throw error
 		} finally {
+			sampler?.stop(stoppedAt ?? now())
 			clear(deadlineTimer)
 			clear(hardTimer)
 			signal?.removeEventListener('abort', externalAbort)
@@ -163,6 +175,7 @@ export async function measureAdaptiveDownload(url, options = {}, dependencies = 
 			error.stage = 'download'
 			throw error
 		}
-		return Math.round(mbps * 100) / 100
+		const speed = Math.round(mbps * 100) / 100
+		return sampler ? { mbps: speed, loaded: sampler.snapshot() } : speed
 	}
 }

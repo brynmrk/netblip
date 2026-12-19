@@ -51,6 +51,23 @@ export function createLatencyProbeRunner(dependencies = {}) {
 		clearTimeout: clear = globalThis.clearTimeout,
 	} = dependencies
 	let outstanding = false
+	const availableListeners = new Set()
+
+	// Removable subscriptions avoid retaining a stopped phase through a
+	// noncooperative probe's unresolved drain promise. Notify only after
+	// start() has returned, including synchronous transport failures.
+	function onAvailable(listener) {
+		availableListeners.add(listener)
+		return () => availableListeners.delete(listener)
+	}
+	function releaseGuard() {
+		outstanding = false
+		queueMicrotask(() => {
+			for (const listener of [...availableListeners]) {
+				if (!outstanding && availableListeners.has(listener)) listener()
+			}
+		})
+	}
 
 	// Absolute monotonic deadline, already clipped by the owning stage.
 	// Null means no dispatch (busy, cancelled parent, or expired deadline).
@@ -64,6 +81,7 @@ export function createLatencyProbeRunner(dependencies = {}) {
 		let resolveResult
 		const result = new Promise(resolve => { resolveResult = resolve })
 		let observed = false
+		let observation = null
 		let timer
 		let reader
 		let response
@@ -90,10 +108,11 @@ export function createLatencyProbeRunner(dependencies = {}) {
 			observed = true
 			clear(timer)
 			signal?.removeEventListener('abort', abort)
-			resolveResult({
+			observation = Object.freeze({
 				status, method, startedAt, endedAt, deadlineMs,
 				elapsedMs: status === 'success' ? endedAt - startedAt : null,
 			})
+			resolveResult(observation)
 			if (status !== 'success') {
 				controller.abort()
 				void dispose()
@@ -171,13 +190,13 @@ export function createLatencyProbeRunner(dependencies = {}) {
 				if (reader) {
 					try { reader.releaseLock() } catch { cleanupFailed = true }
 				}
-				if (!cleanupFailed) outstanding = false
+				if (!cleanupFailed) releaseGuard()
 			}
 			return !cleanupFailed
 		})()
-		return { result, drained }
+		return { startedAt, result, drained, get observation() { return observation } }
 	}
-	return { start, now, get busy() { return outstanding } }
+	return { start, now, onAvailable, get busy() { return outstanding } }
 }
 
 // Strict idle collector, not wired into the public API until #84.
