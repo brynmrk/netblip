@@ -1,6 +1,6 @@
 # NetBlip Roadmap
 
-> **Current release:** [v0.2.3](https://github.com/brynmrk/netblip/releases/tag/v0.2.3) · **Next feature milestone:** **v0.3.0 — Measurement Engine Improvements**
+> **Current release:** [v0.3.0](https://github.com/brynmrk/netblip/releases/tag/v0.3.0) · **Next feature milestone:** **v0.4.0 — Connection quality**
 
 This file is the canonical, easy-to-find roadmap. It is linked near the top of the [README](./README.md). Versions and scope are plans, not release commitments; work is delivered through reviewed pull requests.
 
@@ -10,7 +10,7 @@ This file is the canonical, easy-to-find roadmap. It is linked near the top of t
 | --- | --- | --- | --- |
 | **v0.2.2** | Correctness and release automation | Timeouts/cancellation, input validation, CLI configuration/history, safe CDN probes, npm Trusted Publishing | ✅ Released |
 | **v0.2.3** | Reliability & compatibility | [#1](https://github.com/brynmrk/netblip/issues/1) Node.js 18 + selective tests; [#9](https://github.com/brynmrk/netblip/issues/9) Fast.com token recovery and provider fallback; [#40](https://github.com/brynmrk/netblip/issues/40) MIT license and packaging | ✅ Released |
-| **v0.3.0** | **Measurement Engine Improvements** | Adaptive-duration download/upload measurements, optional warmup, sample aggregation, deterministic tests against simulated networks | All release gates closed; publication pending |
+| **v0.3.0** | **Measurement Engine Improvements** | Adaptive-duration download/upload measurements, optional warmup, sample aggregation, deterministic tests against simulated networks | ✅ Released and verified |
 | **v0.4.0** | Connection quality | Latency-under-load, jitter and bufferbloat signals with clear definitions and caveats | 📋 Planned |
 | **v0.5.0** | Library and developer experience | Published TypeScript declarations, typed API surface, stable configuration examples | 📋 Planned |
 | **v1.0.0** | Production-readiness | Documented API guarantees, compatibility policy, CI coverage, release and upgrade guidance | 📋 Planned |
@@ -22,7 +22,7 @@ This file is the canonical, easy-to-find roadmap. It is linked near the top of t
 - [#58](https://github.com/brynmrk/netblip/issues/58) / [#59](https://github.com/brynmrk/netblip/pull/59): native `node:test`, zero external runtime and development dependencies.
 - [Post-merge CI #88](https://github.com/brynmrk/netblip/actions/runs/50436891279) at `36665ec`: 109 tests passed in each of five environments (Ubuntu Node 18/22/24, Windows Node 18/24), watch smoke and Windows process/CLI checks passed, both npm audits zero vulnerabilities.
 
-These changes are included in the v0.3.0 candidate. The published v0.2.3 baseline remains distinct until the new release is verified on npm.
+These changes shipped in v0.3.0. The published smoke-test baseline is pinned to the verified v0.3.0 release.
 
 ## Completed implementation
 
@@ -47,7 +47,9 @@ Release v0.2.3 was published through Trusted Publishing with signed provenance. 
 | [#69](https://github.com/brynmrk/netblip/issues/69) | Packed consumer compatibility | Closed |
 | [#70](https://github.com/brynmrk/netblip/issues/70) | Documentation and release checklist | Closed |
 
-[Final implementation post-merge CI 50475636728](https://github.com/brynmrk/netblip/actions/runs/50475636728) at `ac8871d`: eight checks passed, 212 tests per environment (1060 total), ten installations, fifteen CLI and fifteen API measurements, ten help checks, two Windows timeout regressions, five native watch smoke checks, both audits zero vulnerabilities. [Live provider validation](https://github.com/brynmrk/netblip/issues/66#issuecomment-7865351286): 40/40 live scenarios across the reviewed GitHub-hosted and residential ARM64 Node 18/24 environments. All five release gates are closed. Release-preparation CI, maintainer approval to merge and separate approval to tag/publish remain required. See [release checklist](./RELEASE.md) and [release notes](./RELEASE_NOTES_v0.3.0.md). Mark v0.3.0 released only after registry and provenance verification.
+[Final implementation post-merge CI 50475636728](https://github.com/brynmrk/netblip/actions/runs/50475636728) at `ac8871d`: eight checks passed, 212 tests per environment (1060 total), ten installations, fifteen CLI and fifteen API measurements, ten help checks, two Windows timeout regressions, five native watch smoke checks, both audits zero vulnerabilities. [Live provider validation](https://github.com/brynmrk/netblip/issues/66#issuecomment-7865351286): 40/40 live scenarios across the reviewed GitHub-hosted and residential ARM64 Node 18/24 environments. All five release gates are closed. See [release checklist and final evidence](./RELEASE.md) and [release notes](./RELEASE_NOTES_v0.3.0.md).
+
+Published December 19, 2026 from commit `6cf7d55cdf1c4b1c21fa99e2482291ef52263d6f`. [Post-merge CI](https://github.com/brynmrk/netblip/actions/runs/50478450188) passed all eight checks (1060 tests); [Trusted Publishing](https://github.com/brynmrk/netblip/actions/runs/50479491593) passed 212/212 tests and published `netblip@0.3.0` with public access and `latest`. The maintainer independently confirmed npm `latest` and exact version, tarball SHA-1 `87be10d9e0eef121e52dd478d17950cda7479e08`, one verified registry signature and one verified provenance attestation with `npm audit signatures`, source repository `brynmrk/netblip`, workflow `.github/workflows/publish.yml`, tag `refs/tags/v0.3.0`, exact source SHA and [Sigstore log index 4486227360](https://search.sigstore.dev/?logIndex=4486227360). Clean residential Raspberry Pi ARM64 consumer (Node 24.24.0, npm 11.21.3): exact installation with no dependencies, license and help present, ESM exports and four bounded fixed/adaptive CLI/API loopback smoke checks passed. These are compatibility checks, not throughput accuracy evidence.
 
 ## v0.3.0 acceptance criteria
 
