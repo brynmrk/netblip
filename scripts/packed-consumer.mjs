@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, delimiter } from 'node:path'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
@@ -13,9 +13,8 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const dir = await mkdtemp(join(tmpdir(), 'netblip-packed-'))
 const baseline = process.argv.includes('--published')
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NETBLIP_|NODE_OPTIONS$)/i.test(key)))
-Object.assign(env, { HOME: dir, USERPROFILE: dir })
+Object.assign(env, { HOME: dir, USERPROFILE: dir, NETBLIP_CONFIG: join(dir, 'config.json'), npm_config_cache: join(dir, 'npm-cache'), npm_config_userconfig: join(dir, 'empty.npmrc'), npm_config_globalconfig: join(dir, 'global.npmrc') })
 const npmCli = process.env.npm_execpath
-assert.ok(npmCli, 'Invoke through npm run test:packed')
 function npm(args, cwd = dir) {
 	return exec(process.execPath, [npmCli, ...args], { cwd, env, timeout: 90000 })
 }
@@ -34,6 +33,10 @@ server.on('connection', socket => {
 	socket.once('close', () => sockets.delete(socket))
 })
 try {
+	assert.ok(npmCli, 'Invoke through npm run test:packed')
+	await writeFile(env.NETBLIP_CONFIG, '{}')
+	await writeFile(env.npm_config_userconfig, '')
+	await writeFile(env.npm_config_globalconfig, '')
 	const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 	assert.equal(manifest.version, '0.2.3')
 	let target = 'netblip@0.2.3'
@@ -54,6 +57,12 @@ try {
 	const installed = join(dir, 'node_modules', 'netblip')
 	const pkg = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
 	assert.equal(pkg.version, '0.2.3')
+	assert.equal(pkg.name, 'netblip')
+	assert.equal(pkg.type, 'module')
+	assert.equal(pkg.main, './src/index.js')
+	assert.deepEqual(pkg.exports, { '.': './src/index.js' })
+	assert.deepEqual(pkg.bin, { netblip: 'bin/cli.js' })
+	assert.equal(pkg.license, 'MIT')
 	assert.deepEqual(pkg.dependencies ?? {}, {})
 	assert.deepEqual(pkg.optionalDependencies ?? {}, {})
 	assert.deepEqual(pkg.peerDependencies ?? {}, {})
@@ -61,17 +70,40 @@ try {
 	if (!baseline) assert.equal(await readFile(join(installed, 'LICENSE'), 'utf8'), await readFile(join(root, 'LICENSE'), 'utf8'))
 	const shim = join(dir, 'node_modules', '.bin', process.platform === 'win32' ? 'netblip.cmd' : 'netblip')
 	await readFile(shim)
-	const help = await exec(process.execPath, [join(installed, 'bin', 'cli.js'), '--help'], { cwd: dir, env, timeout: 10000 })
+	const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'PATH'
+	const cliEnv = { ...env, [pathKey]: join(dir, 'node_modules', '.bin') + delimiter + (env[pathKey] ?? '') }
+	function cli(args) {
+		// Windows .cmd shims require cmd.exe; arguments below are fixed literals only.
+		return process.platform === 'win32'
+			? exec(process.env.ComSpec ?? 'cmd.exe', ['/d', '/c', 'netblip', ...args], { cwd: dir, env: cliEnv, timeout: 20000 })
+			: exec(shim, args, { cwd: dir, env: cliEnv, timeout: 20000 })
+	}
+	const help = await cli(['--help'])
 	assert.match(help.stdout, /netblip/i)
+	console.log('Installed executable shim help passed')
 	server.listen(0, '127.0.0.1')
 	await once(server, 'listening')
 	const base = 'http://127.0.0.1:' + server.address().port
+	await writeFile(env.NETBLIP_CONFIG, JSON.stringify({ provider: 'cloudflare', latencyUrl: base + '/latency', downloadUrl: base + '/download', uploadUrl: base + '/upload', latencySamples: 1, uploadSizeMB: 0.03125, historyFile: join(dir, 'history.json') }))
+	for (const mode of baseline ? ['fixed'] : ['fixed', 'adaptive']) {
+		const args = mode === 'adaptive' ? ['--adaptive', '--duration-ms', '3000', '--max-download-bytes', '32768', '--max-upload-bytes', '32768', '--max-upload-probe-bytes', '32768'] : []
+		const { stdout } = await cli([...args, '--save'])
+		assert.match(stdout, /Download\\s*:/i)
+		assert.match(stdout, /Upload\\s*:/i)
+		assert.match(stdout, /Latency\\s*:/i)
+		const history = JSON.parse(await readFile(join(dir, 'history.json'), 'utf8'))
+		assert.equal(history.length, mode === 'adaptive' ? 2 : 1)
+		assert.equal(history.at(-1).methodology?.mode, mode === 'adaptive' ? 'adaptive' : undefined)
+		console.log(mode + ' installed CLI passed')
+	}
 	await writeFile(join(dir, 'consumer.mjs'), `
 		import assert from 'node:assert/strict'
 		import netblip, { speedtest, loadHistory, computeTrends } from 'netblip'
 		assert.equal(netblip.speedtest, speedtest)
 		assert.equal(netblip.loadHistory, loadHistory)
 		assert.equal(netblip.computeTrends, computeTrends)
+		assert.equal(typeof loadHistory, 'function')
+		assert.equal(typeof computeTrends, 'function')
 		const base = process.argv[2]
 		const options = { provider: 'cloudflare', latencyUrl: base + '/latency', downloadUrl: base + '/download', uploadUrl: base + '/upload', latencySamples: 1, uploadSizeMB: 0.03125 }
 		for (const mode of ${JSON.stringify(baseline ? ['fixed'] : ['fixed', 'adaptive'])}) {
@@ -81,6 +113,7 @@ try {
 			assert.equal(result.unit, 'Mbps')
 			assert.equal(result.provider, 'cloudflare')
 			assert.deepEqual(progress, ['latency', 'download', 'upload'])
+			assert.deepEqual(Object.keys(result.latency).sort(), ['avg', 'jitter', 'max', 'min'])
 			for (const value of [result.download, result.upload, ...Object.values(result.latency)]) assert.ok(Number.isFinite(value) && value >= 0)
 			console.log(mode + ' installed API passed')
 		}
