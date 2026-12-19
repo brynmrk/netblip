@@ -19,7 +19,16 @@ function npm(args, cwd = dir) {
 	return exec(process.execPath, [npmCli, ...args], { cwd, env, timeout: 90000 })
 }
 const sockets = new Set()
+let stalledSocket
+let stalledClosed
+let stalledStarted
 const server = createServer((req, res) => {
+	if (req.url === '/stall') {
+		stalledSocket = req.socket
+		stalledClosed = once(req.socket, 'close')
+		stalledStarted?.()
+		return
+	}
 	if (req.url === '/latency') return res.end()
 	if (req.url === '/download') return res.end(Buffer.alloc(65536))
 	if (req.url === '/upload') {
@@ -71,7 +80,7 @@ try {
 	await readFile(shim)
 	const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'PATH'
 	const cliEnv = { ...env, [pathKey]: join(dir, 'node_modules', '.bin') + delimiter + (env[pathKey] ?? '') }
-	async function cli(args) {
+	async function cli(args, timeout = 20000) {
 		if (process.platform !== 'win32') return exec(shim, args, { cwd: dir, env: cliEnv, timeout: 20000 })
 		// Explicit relative path avoids PATH/PATHEXT fallback to another installation.
 		// All arguments are fixed literals, not user input.
@@ -82,7 +91,7 @@ try {
 		const closed = once(child, 'close')
 		try {
 			const [code] = await Promise.race([closed, new Promise((_, reject) => {
-				timer = setTimeout(() => reject(new Error('Installed CLI timed out')), 20000)
+				timer = setTimeout(() => reject(new Error('Installed CLI timed out')), timeout)
 			})])
 			assert.equal(code, 0, stderr)
 			return { stdout, stderr }
@@ -113,6 +122,25 @@ try {
 		assert.equal(history.length, mode === 'adaptive' ? 2 : 1)
 		assert.equal(history.at(-1).methodology?.mode, mode === 'adaptive' ? 'adaptive' : undefined)
 		console.log(mode + ' installed CLI passed')
+	}
+	if (process.platform === 'win32' && !baseline) {
+		const config = await readFile(env.NETBLIP_CONFIG, 'utf8')
+		await writeFile(env.NETBLIP_CONFIG, JSON.stringify({ ...JSON.parse(config), downloadUrl: base + '/stall' }))
+		let timer
+		const started = new Promise(resolve => { stalledStarted = resolve })
+		const failure = assert.rejects(cli(['--only', 'download'], 5000), /Installed CLI timed out/)
+		try {
+			await Promise.race([started, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Stalled request never started')), 4000) })])
+			await failure
+			clearTimeout(timer)
+			await Promise.race([stalledClosed, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('CLI descendant socket remained open')), 3000) })])
+			assert.ok(stalledSocket.destroyed)
+			console.log('Windows CLI timeout tree cleanup passed')
+		} finally {
+			clearTimeout(timer)
+			await failure
+			await writeFile(env.NETBLIP_CONFIG, config)
+		}
 	}
 	await writeFile(join(dir, 'consumer.mjs'), `
 		import assert from 'node:assert/strict'
