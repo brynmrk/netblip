@@ -6,7 +6,7 @@
 
 **Zero runtime dependencies.** v0.3.0 also has zero external development dependencies. No API key or account is required for the built-in measurement providers. NetBlip makes requests to those providers; they can observe normal request information such as your IP address. NetBlip does not include a separate analytics/telemetry service.
 
-**Version guide:** this README describes v0.3.0. The preceding v0.2.3 release supports fixed measurements only. Check [npm](https://www.npmjs.com/package/netblip) for published availability; before v0.3.0 is published, use a v0.3.0 development checkout (`node bin/cli.js`) or the packed release candidate for adaptive examples. Version-specific examples require v0.3.0 or later.
+**Version guide:** [v0.3.0](https://www.npmjs.com/package/netblip/v/0.3.0) is published and supports opt-in adaptive measurements. The preceding v0.2.3 release supports fixed measurements only. Version-specific examples require v0.3.0 or later.
 
 ## Install
 
@@ -55,7 +55,7 @@ The **latency measurement is an HTTP request round-trip time**, not an ICMP ping
 
 ### Adaptive CLI
 
-After v0.3.0 is published, run the exact version as shown below. From a development checkout before publication, replace `npx netblip@0.3.0` with `node bin/cli.js`.
+Run the published version as shown below. From a development checkout, replace `npx netblip@0.3.0` with `node bin/cli.js`.
 
 ```bash
 npx netblip@0.3.0 --adaptive --duration-ms 5000 --warmup-duration-ms 1000

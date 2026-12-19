@@ -12,6 +12,8 @@ const exec = promisify(execFile)
 const root = fileURLToPath(new URL('../', import.meta.url))
 const dir = await mkdtemp(join(tmpdir(), 'netblip-packed-'))
 const baseline = process.argv.includes('--published')
+const publishedVersion = '0.3.0'
+const modes = ['fixed', 'adaptive']
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NETBLIP_|NODE_OPTIONS$|NPM_CONFIG_)/i.test(key)))
 Object.assign(env, { HOME: dir, USERPROFILE: dir, NETBLIP_CONFIG: join(dir, 'config.json'), npm_config_cache: join(dir, 'npm-cache'), npm_config_userconfig: join(dir, 'empty.npmrc'), npm_config_globalconfig: join(dir, 'global.npmrc') })
 const npmCli = process.env.npm_execpath
@@ -56,10 +58,10 @@ try {
 	await writeFile(env.npm_config_userconfig, '')
 	await writeFile(env.npm_config_globalconfig, '')
 	const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
-	let target = 'netblip@0.2.3'
+	let target = `netblip@${publishedVersion}`
 	if (baseline) {
 		const { stdout } = await npm(['view', target, 'version', '--json', '--registry=https://registry.npmjs.org'])
-		assert.equal(JSON.parse(stdout), '0.2.3')
+		assert.equal(JSON.parse(stdout), publishedVersion)
 	} else {
 		const { stdout } = await npm(['pack', '--json', '--ignore-scripts', '--pack-destination', dir], root)
 		const [pack] = JSON.parse(stdout)
@@ -73,7 +75,7 @@ try {
 	await npm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', ...(baseline ? ['--registry=https://registry.npmjs.org'] : ['--offline']), target])
 	const installed = join(dir, 'node_modules', 'netblip')
 	const pkg = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
-	assert.equal(pkg.version, baseline ? '0.2.3' : manifest.version)
+	assert.equal(pkg.version, baseline ? publishedVersion : manifest.version)
 	assert.equal(pkg.name, 'netblip')
 	assert.equal(pkg.type, 'module')
 	assert.equal(pkg.main, './src/index.js')
@@ -116,12 +118,13 @@ try {
 	}
 	const help = await cli(['--help'])
 	assert.match(help.stdout, /netblip/i)
+	assert.match(help.stdout, /--adaptive/)
 	console.log('Installed executable shim help passed')
 	server.listen(0, '127.0.0.1')
 	await once(server, 'listening')
 	const base = 'http://127.0.0.1:' + server.address().port
 	await writeFile(env.NETBLIP_CONFIG, JSON.stringify({ provider: 'cloudflare', latencyUrl: base + '/latency', downloadUrl: base + '/download', uploadUrl: base + '/upload', latencySamples: 1, uploadSizeMB: 0.03125, historyFile: join(dir, 'history.json') }))
-	for (const mode of baseline ? ['fixed'] : ['fixed', 'adaptive']) {
+	for (const mode of modes) {
 		const args = mode === 'adaptive' ? ['--adaptive', '--duration-ms', '3000', '--max-download-bytes', '32768', '--max-upload-bytes', '32768', '--max-upload-probe-bytes', '32768'] : []
 		const { stdout } = await cli([...args, '--save'])
 		assert.match(stdout, /Download\s*:/i)
@@ -164,7 +167,7 @@ try {
 		assert.ok(computeTrends(history).count >= 1)
 		const base = process.argv[2]
 		const options = { provider: 'cloudflare', latencyUrl: base + '/latency', downloadUrl: base + '/download', uploadUrl: base + '/upload', latencySamples: 1, uploadSizeMB: 0.03125 }
-		for (const mode of ${JSON.stringify(baseline ? ['fixed'] : ['fixed', 'adaptive'])}) {
+		for (const mode of ${JSON.stringify(modes)}) {
 			const progress = []
 			const result = await speedtest({ ...options, onProgress: event => progress.push(event.stage), ...(mode === 'adaptive' ? { measurementMode: mode, adaptive: { durationMs: 3000, maxDownloadBytes: 32768, maxUploadBytes: 32768, maxUploadProbeBytes: 32768 } } : {}) })
 			assert.deepEqual(Object.keys(result).sort(), ['download', 'latency', 'provider', 'unit', 'upload'])

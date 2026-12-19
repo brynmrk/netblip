@@ -1,6 +1,6 @@
 # NetBlip v0.3.0 — Measurement Engine Improvements
 
-Prepared release notes; publish only after the approved release commit passes CI and npm Trusted Publishing is verified. This document describes changes since v0.2.3.
+Released December 19, 2026. This document describes changes since v0.2.3.
 
 ## Highlights
 
@@ -12,8 +12,6 @@ Prepared release notes; publish only after the approved release commit passes CI
 - Native `node:test`, zero external runtime and development dependencies, expanded Windows/watch/packed-consumer coverage and npm audit gates.
 
 ## Getting started
-
-After publication:
 
 ```bash
 npm install netblip@0.3.0
@@ -45,4 +43,4 @@ const result = await speedtest({
 
 All five release gates (#66–70) are closed. Implementation main commit `ac8871d` passed [eight CI checks](https://github.com/brynmrk/netblip/actions/runs/50475636728): 1060 tests, ten installed packages, 15 CLI and 15 API measurements, ten help checks, five watch smoke checks, two Windows timeout regressions, package/license verification and both npm audits with zero reported vulnerabilities. [Live validation](https://github.com/brynmrk/netblip/issues/66#issuecomment-7865351286) passed 40/40 scenarios on the reviewed implementation head across GitHub-hosted and residential Raspberry Pi ARM64 Node 18/24 environments. These establish compatibility, not accuracy guarantees.
 
-See [README](./README.md), [roadmap](./ROADMAP.md) and [release checklist](./RELEASE.md). Release-preparation CI, post-merge CI, registry version availability and publication/provenance verification are separate gates.
+See [README](./README.md), [roadmap](./ROADMAP.md) and [release checklist](./RELEASE.md). Publication and independent registry/provenance verification passed; see the [final verification record](./RELEASE.md#v030-verification-record).

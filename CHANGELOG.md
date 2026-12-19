@@ -2,7 +2,7 @@
 
 Notable changes to NetBlip. See [GitHub releases](https://github.com/brynmrk/netblip/releases) for published versions and [ROADMAP.md](./ROADMAP.md) for planned work.
 
-## v0.3.0 — release candidate
+## [v0.3.0](https://github.com/brynmrk/netblip/releases/tag/v0.3.0) — 2026-12-19
 
 ### Added
 - Opt-in bounded adaptive throughput measurements, warmup, aggregate sampling and CLI/API/configuration controls (#44–49).
