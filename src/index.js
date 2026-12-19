@@ -18,7 +18,16 @@ export { loadHistory, computeTrends };
  * @param {string}  [opts.downloadUrl]  - overrides provider download URL
  * @param {string}  [opts.uploadUrl]    - overrides provider upload URL
  * @param {number}  [opts.latencySamples=5]
- * @param {number}  [opts.uploadSizeMB=10]
+ * @param {number}  [opts.uploadSizeMB=10] - Fixed-mode payload in MiB (1 byte–100 MiB)
+ * @param {'fixed'|'adaptive'} [opts.measurementMode='fixed']
+ * @param {object} [opts.adaptive] - Per-field merged adaptive settings
+ * @param {number} [opts.adaptive.durationMs=5000] - Integer 250–30000 per throughput stage
+ * @param {number} [opts.adaptive.warmupDurationMs=0] - Integer 0–30000; shares budgets
+ * @param {number} [opts.adaptive.maxDownloadBytes=52428800] - Integer 1–104857600
+ * @param {number} [opts.adaptive.maxUploadBytes=20971520] - Integer 1–104857600 attempted bytes
+ * @param {number} [opts.adaptive.maxUploadProbeBytes=8388608] - Integer 1–8388608, capped by upload budget
+ * @param {boolean} [opts.saveHistory=false] - Requires all three stages
+ * @param {string} [opts.historyFile] - Custom history path
  * @param {string[]} [opts.stages=['latency','download','upload']] - measure only selected stages
  * @param {AbortSignal} [opts.signal] - cancel the entire speed test
  * @param {number} [opts.providerTimeoutMs=15000]
@@ -26,6 +35,9 @@ export { loadHistory, computeTrends };
  * @param {number} [opts.downloadTimeoutMs=60000]
  * @param {number} [opts.uploadTimeoutMs=60000]
  * @param {function} [opts.onProgress]  called with { stage: 'latency'|'download'|'upload', provider?: string }
+ * Adaptive duration plus warmup must be below each selected throughput timeout.
+ * Rejects with NETBLIP_TIMEOUT, NETBLIP_ABORTED or NETBLIP_NO_SAMPLE (adaptive)
+ * and a stage field for those errors. Methodology is persisted only in history.
  * @returns {Promise<NetblipResult>}
  */
 export async function speedtest(opts = {}) {

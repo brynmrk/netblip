@@ -10,7 +10,7 @@ This file is the canonical, easy-to-find roadmap. It is linked near the top of t
 | --- | --- | --- | --- |
 | **v0.2.2** | Correctness and release automation | Timeouts/cancellation, input validation, CLI configuration/history, safe CDN probes, npm Trusted Publishing | ✅ Released |
 | **v0.2.3** | Reliability & compatibility | [#1](https://github.com/brynmrk/netblip/issues/1) Node.js 18 + selective tests; [#9](https://github.com/brynmrk/netblip/issues/9) Fast.com token recovery and provider fallback; [#40](https://github.com/brynmrk/netblip/issues/40) MIT license and packaging | ✅ Released |
-| **v0.3.0** | **Measurement Engine Improvements** | Adaptive-duration download/upload measurements, optional warmup, sample aggregation, deterministic tests against simulated networks | 📋 Planned |
+| **v0.3.0** | **Measurement Engine Improvements** | Adaptive-duration download/upload measurements, optional warmup, sample aggregation, deterministic tests against simulated networks | Implemented; release gates pending |
 | **v0.4.0** | Connection quality | Latency-under-load, jitter and bufferbloat signals with clear definitions and caveats | 📋 Planned |
 | **v0.5.0** | Library and developer experience | Published TypeScript declarations, typed API surface, stable configuration examples | 📋 Planned |
 | **v1.0.0** | Production-readiness | Documented API guarantees, compatibility policy, CI coverage, release and upgrade guidance | 📋 Planned |
@@ -24,7 +24,7 @@ This file is the canonical, easy-to-find roadmap. It is linked near the top of t
 
 These changes are on main, not a new npm release. No immediate v0.2.4 release is planned for development-only remediation.
 
-## Current execution order
+## Completed implementation
 
 1. [#44](https://github.com/brynmrk/netblip/issues/44) — Design bounded adaptive throughput measurement contract.
 2. [#45](https://github.com/brynmrk/netblip/issues/45) — Build deterministic simulated-network test harness.
@@ -33,17 +33,29 @@ These changes are on main, not a new npm release. No immediate v0.2.4 release is
 5. [#48](https://github.com/brynmrk/netblip/issues/48) — Add optional warmup and throughput sample aggregation.
 6. [#49](https://github.com/brynmrk/netblip/issues/49) — Expose adaptive measurement configuration and document methodology.
 
-The contract (#44) is the first design gate; #45 establishes deterministic verification before #46/#47. Both throughput stages must be complete before #48, then #49 integrates and documents the feature.
+Issues #44–49 are complete and merged. Fixed mode remains default; adaptive mode is opt-in.
 
-Release v0.2.3 was published through Trusted Publishing with signed provenance. Independent registry lookup and installed-package smoke tests remain pending.
+Release v0.2.3 was published through Trusted Publishing with signed provenance. Independent registry lookup and installed-package smoke tests passed on all five CI environments in #69.
 
-## v0.3.0 acceptance criteria (proposed)
+## v0.3.0 release gates
+
+| Issue | Gate | Status |
+| --- | --- | --- |
+| [#66](https://github.com/brynmrk/netblip/issues/66) | Live provider compatibility | Open; residential validation outstanding |
+| [#67](https://github.com/brynmrk/netblip/issues/67) | Resource/memory validation | Closed |
+| [#68](https://github.com/brynmrk/netblip/issues/68) | CLI/watch integration | Closed |
+| [#69](https://github.com/brynmrk/netblip/issues/69) | Packed consumer compatibility | Closed |
+| [#70](https://github.com/brynmrk/netblip/issues/70) | Documentation and release checklist | In progress |
+
+[Post-merge CI 50472559822](https://github.com/brynmrk/netblip/actions/runs/50472559822) at `1aca355`: eight checks passed, 211 tests per environment (1055 total), ten installations, fifteen CLI and fifteen API measurements, ten help checks, two Windows timeout regressions, five native watch smoke checks, both audits zero vulnerabilities. See [release checklist](./RELEASE.md). No version bump or release until all gates pass and maintainer approval is explicit.
+
+## v0.3.0 acceptance criteria
 
 - Run throughput probes for a configurable duration without hanging or transferring unbounded data.
 - Preserve existing timeout, cancellation, progress, provider, and partial-stage behavior.
 - Explain how warmup, throughput samples, and outliers affect reported Mbps.
 - Test slow/fast/stalled/failing simulated streams; verify resource cleanup on abort.
-- Keep fixed-size measurement as the default; adaptive mode is opt-in and bounded by duration, bytes and memory.
+- Keep fixed-size measurement as the default; adaptive mode is opt-in and bounded by duration, application payload bytes and request count; memory is validated empirically, not a hard RSS cap.
 - Preserve Node.js 18 compatibility, zero external dependencies, native tests and existing required CI/security gates.
 - Count actual received download bytes and only acknowledged successful uploads; exclude warmup bytes/time from reported throughput and document aggregation.
 - Preserve public result shape and existing CLI/config behavior; no version bump until release preparation.
