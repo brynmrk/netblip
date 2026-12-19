@@ -67,15 +67,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Apply compatible audit fixes
-        run: npm audit fix --package-lock-only --ignore-scripts --registry=https://registry.npmjs.org --audit-level=high
+      - name: Update semver within existing constraints
+        run: npm update semver --package-lock-only --ignore-scripts --registry=https://registry.npmjs.org
       - name: Show lockfile diff
         if: ${{ !cancelled() }}
         run: git diff -- package-lock.json
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: remaining-audit-lockfile
+          name: targeted-semver-lockfile
           path: package-lock.json
           if-no-files-found: error
           retention-days: 1
