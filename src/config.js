@@ -135,7 +135,8 @@ function validateConfig(config) {
     } catch {
       throw new TypeError(`${name} must be an HTTP(S) URL`);
     }
-    if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname) {
+    if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname ||
+      (config.measurementMode === 'adaptive' && (parsed.username || parsed.password))) {
       throw new TypeError(`${name} must be an HTTP(S) URL`);
     }
   }
@@ -188,7 +189,7 @@ export function resolveConfig(runtimeOpts = {}) {
 
   const env = envOverrides();
   const adaptive = { ...ADAPTIVE_DEFAULTS };
-  for (const layer of [fileConfig, env, runtimeOpts]) {
+  for (const layer of [fileConfig ?? {}, env, runtimeOpts ?? {}]) {
     if (!Object.hasOwn(layer, 'adaptive')) continue;
     const value = layer.adaptive;
     if (!value || typeof value !== 'object' || Array.isArray(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) throw new TypeError('adaptive must be an object');
