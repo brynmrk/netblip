@@ -1,3 +1,5 @@
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import { expect, each, fn, spyOn, clearMocks, restoreMocks, restoreGlobals } from './fixtures/native-helpers.js';
 import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname, join } from 'path';
@@ -167,7 +169,7 @@ describe('netblip CLI', () => {
     }
   });
 
-  it.each([
+  each([
     ['latency', '🏓 Latency', ['📥 Download', '📤 Upload']],
     ['download', '📥 Download', ['🏓 Latency', '📤 Upload']],
     ['upload', '📤 Upload', ['📥 Download', '🏓 Latency']],
