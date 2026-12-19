@@ -171,23 +171,24 @@ test('native upload transport sends full body to a cooperative local endpoint', 
 	}
 })
 
-test('native transport rejects an early response while large request is backpressured', async () => {
-	const { createServer } = await import('node:http')
+test('native transport rejects response before finish on a real socket with gated body', { timeout: 5000 }, async () => {
+	const { createServer, request } = await import('node:http')
 	const { once } = await import('node:events')
 	const { uploadTransport } = await import('../src/upload-transport.js')
-	const server = createServer((req, res) => {
-		req.pause()
-		res.writeHead(200)
-		res.end('early')
-	})
+	const server = createServer((req, res) => { res.writeHead(200); res.end('early') })
 	server.listen(0, '127.0.0.1')
 	await once(server, 'listening')
 	const controller = new AbortController()
-	const timer = setTimeout(() => controller.abort(), 5000)
+	const timer = setTimeout(() => controller.abort(), 3000)
 	try {
 		await assert.rejects(uploadTransport('http://127.0.0.1:' + server.address().port, {
-			body: new Uint8Array(8388608), headers: {}, signal: controller.signal,
-		}), error => error.code === 'ECONNRESET' || /before request body completion/.test(error.message))
+			body: new Uint8Array(1024), headers: {}, signal: controller.signal,
+		}, { httpRequest(url, options, callback) {
+			const req = request(url, options, callback)
+			// Send headers but deliberately withhold end/body to guarantee event order.
+			req.end = () => req.flushHeaders()
+			return req
+		} }), /before request body completion/)
 	} finally {
 		clearTimeout(timer)
 		controller.abort()
