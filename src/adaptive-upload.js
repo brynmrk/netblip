@@ -23,7 +23,7 @@ export async function measureAdaptiveUpload(url, options = {}, dependencies = {}
 	async function runPhase(phaseDuration, warmup) {
 		const controller = new AbortController()
 		const planned = new Error('Measurement deadline')
-		const start = now()
+		const start = warmup || !warmupDurationMs ? stageStart : now()
 		const deadline = start + phaseDuration
 		const cap = Math.min(maxUploadProbeBytes, maxUploadBytes)
 		let size = Math.min(262144, cap)
@@ -31,8 +31,12 @@ export async function measureAdaptiveUpload(url, options = {}, dependencies = {}
 		let stoppedAt
 		let rejectPending
 		let inFlight
+		const cleanup = []
 		function dispose(response) {
-			try { Promise.resolve(response?.body?.cancel()).catch(() => {}) } catch {}
+			try {
+				const task = Promise.resolve(response?.body?.cancel()).catch(() => {})
+				if (warmup) cleanup.push(task)
+			} catch {}
 		}
 		function race(operation) {
 			inFlight = Promise.resolve(operation).then(() => {}, () => {})
@@ -129,12 +133,13 @@ export async function measureAdaptiveUpload(url, options = {}, dependencies = {}
 				function finish(error) {
 					clear(timer)
 					signal?.removeEventListener('abort', abort)
-					if (error) reject(error)
+					if (signal?.aborted) reject(new NetworkAbortError('upload', signal.reason))
+					else if (error) reject(error)
 					else resolve()
 				}
 				signal?.addEventListener('abort', abort, { once: true })
 				if (signal?.aborted) abort()
-				inFlight.then(() => finish())
+				inFlight.then(() => Promise.all(cleanup)).then(() => finish())
 			})
 			if (signal?.aborted) throw new NetworkAbortError('upload', signal.reason)
 			if (now() >= stageStart + timeoutMs) throw new NetworkTimeoutError('upload', timeoutMs)
