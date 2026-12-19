@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 export function createClock() {
 	let now = 0
 	let sequence = 0
+	let advancing = false
 	const timers = new Map()
 	function setTimeout(callback, delay = 0) {
 		assert.ok(Number.isFinite(delay) && delay >= 0)
@@ -20,6 +21,9 @@ export function createClock() {
 	}
 	async function advanceTo(target) {
 		assert.ok(Number.isFinite(target) && target >= now)
+		assert.ok(!advancing, 'concurrent clock advancement')
+		advancing = true
+		try {
 		await flush()
 		let iterations = 0
 		while (true) {
@@ -34,6 +38,7 @@ export function createClock() {
 		}
 		now = target
 		await flush()
+		} finally { advancing = false }
 	}
 	return { now: () => now, setTimeout, clearTimeout, advanceTo, flush, pending: () => timers.size }
 }
@@ -61,8 +66,9 @@ export function createTransport(clock, scripts) {
 		})
 	}
 	async function fetch(url, options = {}) {
-		const script = scripts[cursor++]
+		const script = scripts[cursor]
 		assert.ok(script, 'unexpected request: ' + url)
+		cursor++
 		const request = {
 			url: String(url), method: options.method ?? 'GET',
 			headers: new Headers(options.headers), redirect: options.redirect,
@@ -77,6 +83,7 @@ export function createTransport(clock, scripts) {
 		let index = 0
 		let locked = false
 		let ended = false
+		let reading = false
 		const bodyController = new AbortController()
 		function forwardAbort() { bodyController.abort(options.signal.reason) }
 		if (options.signal?.aborted) forwardAbort()
@@ -98,24 +105,37 @@ export function createTransport(clock, scripts) {
 			status, ok: status >= 200 && status < 300,
 			headers: new Headers(script.headers),
 			body: {
-				cancel,
+				cancel() { assert.ok(!locked, 'body locked'); return cancel() },
 				getReader() {
 					assert.ok(!locked, 'body already locked')
 					locked = true
+					const lock = {}
+					active.add(lock)
+					let released = false
 					return {
 						async read() {
-							assert.ok(locked, 'reader released')
+							assert.ok(!released, 'reader released')
+							assert.ok(!reading, 'concurrent read unsupported')
 							if (ended) return { done: true }
 							const chunk = (script.chunks ?? [])[index++]
 							if (!chunk) { finish(); return { done: true } }
-							await wait(chunk.delayMs ?? 0, bodyController.signal)
-							if (chunk.error) throw chunk.error
-							const value = new Uint8Array(chunk.bytes)
-							request.delivered += value.byteLength
-							return { done: false, value }
+							reading = true
+							try {
+								await wait(chunk.delayMs ?? 0, bodyController.signal)
+								if (chunk.error) throw chunk.error
+								const value = new Uint8Array(chunk.bytes)
+								request.delivered += value.byteLength
+								return { done: false, value }
+							} finally { reading = false }
 						},
-						cancel,
-						releaseLock() { assert.ok(locked); locked = false; request.released++ },
+						cancel() { assert.ok(!released, 'reader released'); return cancel() },
+						releaseLock() {
+							assert.ok(!released && !reading, 'reader released or read pending')
+							released = true
+							locked = false
+							active.delete(lock)
+							request.released++
+						},
 					}
 				},
 			},
