@@ -172,6 +172,7 @@ if (flags.watch) {
   console.log('  Press Ctrl+C to stop\n');
 
   let runCount = 0;
+  const controller = new AbortController();
 
   const runOnce = async () => {
     runCount++;
@@ -186,6 +187,7 @@ if (flags.watch) {
       const result = await speedtest({
         ...cliConfig,
         onProgress: progress,
+        signal: controller.signal,
         saveHistory: true,
       });
 
@@ -222,31 +224,44 @@ if (flags.watch) {
 
       return result;
     } catch (err) {
+      if (controller.signal.aborted) return null;
       process.stdout.write('\n');
       console.error(`  ❌ Error: ${err.message}\n`);
       return null;
     }
   };
 
-  // Handle Ctrl+C gracefully
-  process.on('SIGINT', () => {
-    console.log(`\n\n  👋 Watch mode stopped after ${runCount} run${runCount !== 1 ? 's' : ''}. History saved.\n`);
-    process.exit(0);
-  });
-
-  // Run loop
-  while (true) {
-    const start = Date.now();
-    await runOnce();
-    const elapsed = Date.now() - start;
-    const wait = Math.max(0, interval * 1000 - elapsed);
-    if (wait > 0) {
-      const waitSec = Math.round(wait / 1000);
-      process.stdout.write(`  ⏱  Next run in ${waitSec}s... (Ctrl+C to stop)\n\n`);
-      await new Promise((r) => setTimeout(r, wait));
+  // Cancel both active measurements and the interval wait on shutdown.
+  function stop() { controller.abort(); }
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  try {
+    while (!controller.signal.aborted) {
+      const start = Date.now();
+      await runOnce();
+      if (controller.signal.aborted) break;
+      const wait = Math.max(0, interval * 1000 - (Date.now() - start));
+      if (wait > 0) {
+        process.stdout.write(`  ⏱  Next run in ${Math.round(wait / 1000)}s... (Ctrl+C to stop)\n\n`);
+        await new Promise(resolve => {
+          function done() {
+            clearTimeout(timer);
+            controller.signal.removeEventListener('abort', done);
+            resolve();
+          }
+          const timer = setTimeout(done, wait);
+          controller.signal.addEventListener('abort', done, { once: true });
+          if (controller.signal.aborted) done();
+        });
+      }
     }
+  } finally {
+    process.removeListener('SIGINT', stop);
+    process.removeListener('SIGTERM', stop);
   }
-}
+  console.log(`\n\n  👋 Watch mode stopped after ${runCount} run${runCount !== 1 ? 's' : ''}. History saved.\n`);
+
+} else {
 
 // --- Run speed test ---
 const STAGES = {
@@ -294,4 +309,6 @@ try {
   process.stdout.write('\n');
   console.error(`  ❌ Error: ${err.message}`);
   process.exit(1);
+}
+
 }
