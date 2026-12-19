@@ -4,7 +4,7 @@ import { mock, it, afterEach } from 'node:test';
 import { format } from 'node:util';
 
 const tracked = new Set();
-const originals = Object.fromEntries(['fetch', 'performance', 'crypto'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+const originals = Object.fromEntries(['fetch', 'performance'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 export function fn(implementation = () => undefined) {
   let current = implementation;
   const queue = [];
@@ -55,6 +55,9 @@ function matches(actual, expected, partial = false) {
   if (expected && expected[matcher]) return expected[matcher](actual);
   if (expected && typeof expected === 'object') {
     if (!actual || typeof actual !== 'object') return false;
+    if (Array.isArray(actual) !== Array.isArray(expected)) return false;
+    if (Array.isArray(expected) && actual.length !== expected.length) return false;
+    if (!partial && Object.getPrototypeOf(actual) !== Object.getPrototypeOf(expected)) return false;
     if (!partial && Object.keys(actual).length !== Object.keys(expected).length) return false;
     return Object.keys(expected).every(key => key in actual && matches(actual[key], expected[key], partial));
   }
@@ -72,9 +75,9 @@ export function expect(actual) {
       get not() { return build(!negated, mode); },
       get rejects() { return build(negated, 'rejects'); },
       get resolves() { return build(negated, 'resolves'); },
-      toBe: expected => check(value => Object.is(value, expected), 'strict equality'),
-      toEqual: expected => check(value => matches(value, expected), 'deep equality'),
-      toMatchObject: expected => check(value => matches(value, expected, true), 'partial object equality'),
+      toBe: expected => check(value => Object.is(value, expected), `strict equality: expected ${format('%o', expected)}`),
+      toEqual: expected => check(value => matches(value, expected), `deep equality: expected ${format('%o', expected)}`),
+      toMatchObject: expected => check(value => matches(value, expected, true), `partial object equality: expected ${format('%o', expected)}`),
       toContain: expected => check(value => value.includes(expected), 'contains expected value'),
       toHaveLength: expected => check(value => value.length === expected, 'length'),
       toBeUndefined: () => check(value => value === undefined, 'undefined'),
