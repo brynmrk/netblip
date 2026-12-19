@@ -2,6 +2,8 @@
 
 Contributions to the CLI, library, tests and documentation are welcome. See the [roadmap](./ROADMAP.md) for planned work.
 
+All participants are expected to follow the [Code of Conduct](./CODE_OF_CONDUCT.md). Report conduct concerns privately using the contact listed there; report security vulnerabilities through the security policy instead.
+
 ## Before starting
 
 Search [existing issues](https://github.com/brynmrk/netblip/issues) and use the [issue forms](https://github.com/brynmrk/netblip/issues/new/choose) for bugs, features and measurement accuracy reports. Discuss substantial API, provider or measurement changes in an issue before implementing them. Report vulnerabilities privately using the [security policy](./SECURITY.md), not public issues.
