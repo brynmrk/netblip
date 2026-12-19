@@ -1,0 +1,27 @@
+name: Live provider validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - scripts/live-provider-smoke.mjs
+      - .github/workflows/live-provider-validation.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/66-live-provider-validation')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['18', '24']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node scripts/live-provider-smoke.mjs

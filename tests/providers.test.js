@@ -190,4 +190,29 @@ describe('resolveProvider', () => {
     ]);
     expect(loadHistory(historyPath)[0].provider).toBe('cloudflare');
   });
+  it('preserves hard provider timeout when a valid CDN competes with a stalled candidate', async () => {
+    let validProbe = false;
+    let stalledSignal;
+    global.fetch = fn(async (url, options) => {
+      const href = String(url);
+      if (href === 'https://fast.com/') return { ok: true, text: async () => '<script src="/app-abc123.js"></script>' };
+      if (href === 'https://fast.com/app-abc123.js') return { ok: true, text: async () => 'token: "token123"' };
+      if (href.startsWith('https://api.fast.com/')) return { ok: true, json: async () => ({ targets: [
+        { url: 'https://good.nflxvideo.net/file?token=fixture' },
+        { url: 'https://stall.nflxvideo.net/file' },
+      ] }) };
+      if (href.includes('good.nflxvideo.net')) {
+        return { ok: true, status: 206, arrayBuffer: async () => { validProbe = true; return new ArrayBuffer(1); } };
+      }
+      stalledSignal = options.signal;
+      return new Promise(() => {});
+    });
+    const { resolveProvider } = await import('../src/providers.js');
+    await expect(resolveProvider('fast', { timeoutMs: 100 })).rejects.toMatchObject({
+      code: 'NETBLIP_TIMEOUT', stage: 'provider',
+    });
+    expect(validProbe).toBe(true);
+    expect(stalledSignal.aborted).toBe(true);
+  });
+
 });
