@@ -33,6 +33,7 @@ export async function measureAdaptiveUpload(url, options = {}, dependencies = {}
 			now, setTimeout: schedule, clearTimeout: clear, signal, deadlineMs: Math.min(deadline, stageStart + timeoutMs),
 		}) : null
 		let detachLifecycle = null
+		let inspectLifecycle = null
 		function loseCapability() {
 			unsupported = true
 			sampler?.stop(now())
@@ -72,6 +73,7 @@ export async function measureAdaptiveUpload(url, options = {}, dependencies = {}
 		function terminate(reason) {
 			if (controller.signal.aborted) return
 			stoppedAt = now()
+			inspectLifecycle?.()
 			sampler?.stop(stoppedAt)
 			detachLifecycle?.()
 			const reject = rejectPending
@@ -107,6 +109,8 @@ export async function measureAdaptiveUpload(url, options = {}, dependencies = {}
 				let ready = false
 				let finished = false
 				let terminal = false
+				let responded = false
+				let openedAt = null
 				let lifecycleActive = quality && !unsupported
 				if (lifecycleActive && transport.supportsLifecycle !== true) {
 					loseCapability()
@@ -115,17 +119,36 @@ export async function measureAdaptiveUpload(url, options = {}, dependencies = {}
 				function onLifecycle(event) {
 					if (!lifecycleActive || unsupported || controller.signal.aborted) return
 					const type = event?.type
-					if (type === 'capability-lost') { loseCapability(); return }
+					if (type === 'capability-lost' || transport.supportsLifecycle !== true) { loseCapability(); return }
 					if (type === 'submitted') submitted = true
 					else if (type === 'ready') ready = true
-					else if (type === 'finish') { finished = true; sampler.close(now()) }
-					else if (['response', 'error', 'abort', 'close'].includes(type)) {
+					else if (type === 'finish') {
+						if (terminal) return
+						finished = true
+						sampler.close(now())
+					} else if (['response', 'error', 'abort', 'close'].includes(type)) {
+						if (type === 'response') responded = true
+						if (!finished && type === 'response') {
+							// The actual finish boundary is unknown. Outcomes in this
+							// interval cannot establish eligibility, even failures.
+							if (openedAt !== null) sampler.close(openedAt)
+							loseCapability()
+						}
 						terminal = true
 						sampler.close(now())
 					} else { loseCapability(); return }
-					if (submitted && ready && !finished && !terminal) sampler.open()
+					if (submitted && ready && !finished && !terminal && !unsupported && openedAt === null) {
+						openedAt = now()
+						sampler.open()
+					}
 				}
-				detachLifecycle = () => { lifecycleActive = false }
+				// Adapters advertise capability before dispatch and report submission
+				// when req.end/body submission succeeds. A missing submission on
+				// settlement or cutoff means instrumentation was incomplete.
+				inspectLifecycle = () => {
+					if (lifecycleActive && (!submitted || transport.supportsLifecycle !== true)) loseCapability()
+				}
+				detachLifecycle = () => { lifecycleActive = false; inspectLifecycle = null }
 				try {
 					operation = transport(url, {
 						method: 'POST', body: payload, cache: 'no-store', redirect: 'error', awaitClose: warmup,
@@ -137,7 +160,10 @@ export async function measureAdaptiveUpload(url, options = {}, dependencies = {}
 				operation = undefined
 				// Successful transport settlement must have observed submission and
 				// local finish. Missing instrumentation is not a throughput failure.
-				if (lifecycleActive && (!submitted || !finished || transport.supportsLifecycle !== true)) loseCapability()
+				if (lifecycleActive && !unsupported && (!submitted || !finished || !responded || transport.supportsLifecycle !== true)) {
+					if (!finished && openedAt !== null) sampler.close(openedAt)
+					loseCapability()
+				}
 				sampler?.close(now())
 				detachLifecycle()
 				try {

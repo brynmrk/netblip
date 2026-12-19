@@ -205,3 +205,120 @@ test('native lifecycle observes HTTP connect and TLS secureConnect without delay
 		assert.equal(getEventListeners(controller.signal, 'abort').length, 0)
 	}
 })
+
+test('missing submission on a stalled later upload marks the phase unsupported', async () => {
+	const clock = createClock()
+	const net = createQualityTransport(clock, {
+		upload: [{ readyMs: 10, finishMs: 40, headersMs: 60 }, { headersMs: Infinity }],
+		probe: [head],
+	})
+	net.beginPhase('upload')
+	const runner = createLatencyProbeRunner({ ...clock, fetch: net.probe })
+	let calls = 0
+	function transport(target, options) {
+		if (++calls === 2) {
+			const { onLifecycle, ...rest } = options
+			return net.upload(target, rest)
+		}
+		return net.upload(target, options)
+	}
+	transport.supportsLifecycle = true
+	const result = measureAdaptiveUpload(url, {
+		durationMs: 250, maxUploadBytes: 200000, maxUploadProbeBytes: 100000,
+		loadedLatency: { runner, url: ping, sampleIntervalMs: 100 },
+	}, { ...clock, fetch: transport })
+	await clock.advanceTo(250)
+	assert.deepEqual(await result, { mbps: 3.2, loaded: counts(1, 0, 0, 1, [], true) })
+	assert.equal(net.totals('upload').acknowledged, 100000)
+	clean({ net, runner })
+})
+
+test('missing finish invalidates observations in the uncertain upload interval', async () => {
+	const clock = createClock()
+	const net = createQualityTransport(clock, {
+		upload: [{ readyMs: 10, finishMs: 40, headersMs: 150 }],
+		probe: [head, { status: 503, bodyless: true, headersMs: 5 }],
+	})
+	net.beginPhase('upload')
+	const runner = createLatencyProbeRunner({ ...clock, fetch: net.probe })
+	function transport(target, options) {
+		return net.upload(target, { ...options, onLifecycle(event) {
+			if (event.type !== 'finish') options.onLifecycle(event)
+		} })
+	}
+	transport.supportsLifecycle = true
+	const result = measureAdaptiveUpload(url, {
+		durationMs: 250, maxUploadBytes: 100000,
+		loadedLatency: { runner, url: ping, sampleIntervalMs: 100 },
+	}, { ...clock, fetch: transport })
+	await clock.advanceTo(150)
+	assert.deepEqual(await result, { mbps: 5.33, loaded: counts(2, 0, 0, 2, [], true) })
+	clean({ net, runner })
+})
+
+test('missing response lifecycle on acknowledged request invalidates successful observations', async () => {
+	const clock = createClock()
+	const net = createQualityTransport(clock, {
+		upload: [{ readyMs: 10, finishMs: 40, headersMs: 100 }],
+		probe: [head],
+	})
+	net.beginPhase('upload')
+	const runner = createLatencyProbeRunner({ ...clock, fetch: net.probe })
+	function transport(target, options) {
+		return net.upload(target, { ...options, onLifecycle(event) {
+			if (event.type !== 'response') options.onLifecycle(event)
+		} })
+	}
+	transport.supportsLifecycle = true
+	const result = measureAdaptiveUpload(url, {
+		durationMs: 250, maxUploadBytes: 100000,
+		loadedLatency: { runner, url: ping, sampleIntervalMs: 100 },
+	}, { ...clock, fetch: transport })
+	await clock.advanceTo(100)
+	assert.deepEqual(await result, { mbps: 8, loaded: counts(1, 0, 0, 1, [], true) })
+	clean({ net, runner })
+})
+
+test('native opt-in synchronous write failure destroys request and detaches observers', async () => {
+	const req = new EventEmitter()
+	const socket = new EventEmitter()
+	socket.connecting = true
+	const controller = new AbortController()
+	const reason = new Error('write failed')
+	const events = []
+	let destroyed = 0
+	req.end = () => { req.emit('socket', socket); throw reason }
+	req.destroy = () => { destroyed++; req.emit('close') }
+	await assert.rejects(uploadTransport('http://example.invalid', {
+		body: new Uint8Array(8), headers: {}, signal: controller.signal,
+		onLifecycle: event => events.push(event.type),
+	}, { httpRequest: () => req }), error => error === reason)
+	assert.equal(destroyed, 1)
+	assert.deepEqual(events, ['error'])
+	assert.equal(req.listenerCount('socket'), 0)
+	for (const event of ['connect', 'close', 'error']) assert.equal(socket.listenerCount(event), 0)
+	assert.equal(getEventListeners(controller.signal, 'abort').length, 0)
+})
+
+test('native malformed socket capability is terminal and removes readiness listeners', async () => {
+	const req = new EventEmitter()
+	const controller = new AbortController()
+	const events = []
+	let respond
+	req.end = () => {}
+	req.destroy = () => req.emit('close')
+	const result = uploadTransport('https://example.invalid', {
+		body: new Uint8Array(8), headers: {}, signal: controller.signal, awaitClose: true,
+		onLifecycle: event => events.push(event.type),
+	}, { httpsRequest(target, options, callback) { respond = callback; return req } })
+	req.emit('socket', new EventEmitter())
+	req.emit('finish')
+	const response = new EventEmitter()
+	response.statusCode = 204
+	response.destroy = () => {}
+	respond(response)
+	await (await result).body.cancel()
+	assert.deepEqual(events, ['submitted', 'capability-lost'])
+	assert.equal(req.listenerCount('socket'), 0)
+	assert.equal(getEventListeners(controller.signal, 'abort').length, 0)
+})

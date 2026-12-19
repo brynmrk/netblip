@@ -49,7 +49,13 @@ export function uploadTransport(url, options, dependencies = {}) {
 			req.end(options.body)
 			lifecycle?.submitted()
 		} catch (error) {
-			lifecycle?.terminal('error')
+			if (lifecycle) {
+				lifecycle.terminal('error')
+				// Reject with the original synchronous write error; dispose the
+				// request owned by the opt-in transport.
+				settled = true
+				try { req.destroy() } catch {}
+			}
 			throw error
 		}
 	})
@@ -83,7 +89,7 @@ function createUploadLifecycle(options, tls) {
 		}
 	}
 	function onReady() {
-		if (ready || finished || terminal || req?.writableFinished) return
+		if (ready || finished || terminal || req?.writableFinished || socket?.destroyed) return
 		ready = true
 		emit('ready')
 	}
@@ -92,10 +98,11 @@ function createUploadLifecycle(options, tls) {
 	function onSocket(value) {
 		if (finished || terminal) return
 		if (!value || typeof value.once !== 'function' || typeof value.removeListener !== 'function' ||
-			(tls && value.encrypted !== true)) {
-			emit('capability-lost')
+			(tls && value.encrypted !== true) || (!tls && typeof value.connecting !== 'boolean')) {
+			end('capability-lost')
 			return
 		}
+		if (value.destroyed) { end('close'); return }
 		socket = value
 		readinessEvent = tls ? 'secureConnect' : 'connect'
 		socket.once('close', onSocketClose)
