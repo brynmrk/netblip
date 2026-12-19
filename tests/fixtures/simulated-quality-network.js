@@ -32,18 +32,22 @@ export function createQualityTransport(clock, scripts = {}) {
 	function endPhase() {
 		assert.ok(phase, 'no active phase')
 		phase.closedAt = clock.now()
+		for (const request of outstanding) {
+			if (request.phaseId === phase.id) close(request, 'phase-close')
+		}
 		emit('phase-close', null, { phaseId: phase.id })
 		phase = null
 	}
-	function start(lane, url, options) {
+	function start(lane, url, options, expectedPhaseId = phase?.id ?? null) {
 		const index = requests.filter(request => request.lane === lane).length
 		const script = queues[lane][index]
 		assert.ok(script, 'unexpected ' + lane + ' request: ' + url)
 		const request = {
-			id: requests.length + 1, lane, phaseId: phase?.id ?? null,
+			id: requests.length + 1, lane, phaseId: expectedPhaseId, observedPhaseId: phase?.id ?? null,
 			url: String(url), method: options.method ?? 'GET', at: clock.now(),
+			headers: new Headers(options.headers), redirect: options.redirect,
 			attemptedBytes: options.body?.byteLength ?? 0, deliveredBytes: 0,
-			acknowledgedBytes: 0, settledAt: null, drainedAt: null,
+			acknowledgedBytes: 0, settledAt: null, bodyEndedAt: null, bodyOutcome: null, drainedAt: null,
 			cancelled: 0, released: 0, intervals: [], interval: null,
 		}
 		requests.push(request)
@@ -59,7 +63,7 @@ export function createQualityTransport(clock, scripts = {}) {
 		emit('settle', request, { outcome })
 	}
 	function open(request) {
-		if (request.interval) return
+		if (request.interval || !phase || request.phaseId !== phase.id || request.observedPhaseId !== phase.id) return
 		const interval = { openedAt: clock.now(), closedAt: null, reason: null }
 		request.intervals.push(interval)
 		request.interval = interval
@@ -80,19 +84,30 @@ export function createQualityTransport(clock, scripts = {}) {
 		emit('drain', request)
 	}
 
-	async function fetchBody(lane, url, options = {}) {
-		const { request } = start(lane, url, options)
+	async function fetchBody(lane, url, options = {}, phaseId) {
+		const { request } = start(lane, url, options, phaseId)
+		function abort() {
+			emit('abort', request)
+			close(request, 'abort')
+		}
+		function detachAbort() { options.signal?.removeEventListener('abort', abort) }
+		if (options.signal?.aborted) abort()
+		else options.signal?.addEventListener('abort', abort, { once: true })
 		let response
 		try {
 			response = await lanes[lane].fetch(url, options)
 		} catch (error) {
 			settle(request, 'rejected')
+			detachAbort()
 			drain(request)
 			throw error
 		}
 		settle(request, 'headers')
 		emit('headers', request, { status: response.status })
 		if (!response.body) {
+			request.bodyEndedAt = clock.now()
+			request.bodyOutcome = 'bodyless'
+			detachAbort()
 			drain(request)
 			return response
 		}
@@ -100,18 +115,15 @@ export function createQualityTransport(clock, scripts = {}) {
 		let locked = false
 		let seenPayload = false
 		function finish(reason) {
-			ended = true
-			close(request, reason)
-			options.signal?.removeEventListener('abort', abort)
+			if (!ended) {
+				ended = true
+				request.bodyEndedAt = clock.now()
+				request.bodyOutcome = reason
+				close(request, reason)
+				detachAbort()
+			}
 			if (!locked) drain(request)
 		}
-		function abort() {
-			emit('abort', request)
-			close(request, 'abort')
-			// The underlying fixture still requires disposal/lock release.
-		}
-		if (options.signal?.aborted) abort()
-		else options.signal?.addEventListener('abort', abort, { once: true })
 		async function cancel(target) {
 			request.cancelled++
 			emit('cancel', request)
@@ -123,6 +135,7 @@ export function createQualityTransport(clock, scripts = {}) {
 			body: {
 				cancel: () => cancel(response.body),
 				getReader() {
+					assert.ok(!ended, 'response body already ended')
 					const reader = response.body.getReader()
 					locked = true
 					return {
@@ -165,15 +178,15 @@ export function createQualityTransport(clock, scripts = {}) {
 		}
 	}
 
-	async function upload(url, options = {}) {
-		const { request, script } = start('upload', url, options)
+	async function upload(url, options = {}, phaseId) {
+		const { request, script } = start('upload', url, options, phaseId)
 		const timers = new Set()
 		let ready = false
 		let finished = false
 		let terminal = false
 		let capability = upload.supportsLifecycle
 		let response
-		let disposed = false
+		let disposal
 		function lifecycle(type) {
 			emit(type, request)
 			if (capability || type === 'capability-lost') options.onLifecycle?.({ type, at: clock.now(), requestId: request.id })
@@ -199,25 +212,30 @@ export function createQualityTransport(clock, scripts = {}) {
 			for (const timer of timers) clock.clearTimeout(timer)
 			timers.clear()
 		}
-		async function dispose() {
-			if (disposed) return
-			disposed = true
-			terminate('cancel')
-			options.signal?.removeEventListener('abort', abort)
-			if (response?.body) {
-				request.cancelled++
-				emit('cancel', request)
-				await response.body.cancel()
-			}
-			lifecycle('close')
-			drain(request)
+		function dispose() {
+			if (!disposal) disposal = Promise.resolve().then(async () => {
+				terminate('cancel')
+				options.signal?.removeEventListener('abort', abort)
+				if (response?.body) {
+					request.cancelled++
+					emit('cancel', request)
+					await response.body.cancel()
+				}
+				request.bodyEndedAt = clock.now()
+				request.bodyOutcome = response?.body ? 'cancel' : 'bodyless'
+				lifecycle('close')
+				drain(request)
+			})
+			return disposal
 		}
 		function abort() {
 			lifecycle('abort')
 			terminate('abort')
 			// While awaiting headers, wait for the underlying operation to settle
 			// (including deliberately late headers). Never mark it drained early.
-			if (response) void dispose()
+			if (response) void dispose().catch(error => {
+				request.cleanupError = error
+			})
 		}
 		try {
 			lifecycle('submitted')
@@ -259,10 +277,23 @@ export function createQualityTransport(clock, scripts = {}) {
 	function assertNoOverlappingProbes() {
 		assert.ok(peak.probe <= 1, 'overlapping latency probes (including cleanup)')
 	}
+	// Bind callbacks to their originating phase so stale timers cannot borrow a new phase ID.
+	function bindPhase() {
+		assert.ok(phase, 'no active phase')
+		const id = phase.id
+		const boundUpload = (url, options) => upload(url, options, id)
+		boundUpload.supportsLifecycle = upload.supportsLifecycle
+		return {
+			download: (url, options) => fetchBody('download', url, options, id),
+			probe: (url, options) => fetchBody('probe', url, options, id),
+			upload: boundUpload,
+		}
+	}
 	function assertNoPostStageDispatch() {
 		for (const request of requests) {
 			const owner = phases.find(item => item.id === request.phaseId)
 			assert.ok(owner, 'request outside phase')
+			assert.equal(request.observedPhaseId, owner.id, 'request dispatched outside its originating phase')
 			assert.ok(request.at >= owner.openedAt, 'request before phase')
 			// A dispatch before a subsequently observed tied close consumes a slot.
 			assert.ok(owner.closedAt === null || request.at <= owner.closedAt, 'request after phase')
@@ -275,13 +306,14 @@ export function createQualityTransport(clock, scripts = {}) {
 	}
 	function assertClean() {
 		assert.equal(phase, null, 'phase remains open')
+		for (const request of requests) assert.equal(request.cleanupError, undefined, 'upload cleanup failed')
 		assert.equal(outstanding.size, 0, 'quality transport resources remain active')
 		for (const lane of Object.values(lanes)) lane.assertClean()
 	}
 	return {
 		download: (url, options) => fetchBody('download', url, options),
 		probe: (url, options) => fetchBody('probe', url, options),
-		upload, beginPhase, endPhase, requests, events, phases, peak, totals,
+		upload, beginPhase, endPhase, bindPhase, requests, events, phases, peak, totals,
 		assertNoOverlappingProbes, assertNoPostStageDispatch, assertConsumed, assertClean,
 	}
 }
