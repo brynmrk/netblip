@@ -35,13 +35,13 @@ Run tests in watch mode with `npm run test:watch`. To exercise the local CLI, us
 ## Pull requests
 
 1. Push your branch and open a PR targeting `main`.
-2. Use a Conventional Commit-style title, such as `fix: handle provider timeout`, `feat: add adaptive sampling` or `docs: clarify latency units`.
+2. Use a Conventional Commit title: `type(scope)!: description` (scope and breaking-change marker `!` are optional). Allowed types: `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`. Use lowercase types, a single space after the colon, and a nonempty description. Scopes start with an ASCII letter or digit and may contain letters, digits, dots, underscores, slashes and hyphens. Examples: `fix: handle provider timeout`, `feat(api): add adaptive sampling`, `feat!: change defaults`.
 3. Complete the PR template. Link the issue with `Closes #123` only when the PR fully resolves it; otherwise use `Refs #123`.
 4. Describe validation, compatibility implications and any breaking changes.
-5. Ensure the Node.js test matrix and required aggregate check pass. External contributor workflows may require maintainer approval.
+5. Ensure the Node.js test matrix, required aggregate check and Conventional PR title check pass. External contributor workflows may require maintainer approval.
 6. Address review feedback, resolve conversations and update the branch when required.
 
-The maintainer reviews contributions and decides when they are ready. Changes enter main through pull requests and squash merges. A passing test suite alone does not establish real-world measurement accuracy.
+The maintainer reviews contributions and decides when they are ready. Changes enter main through pull requests and squash merges. Use the validated PR title as the squash commit subject; preserve breaking-change details in the commit body when applicable. A passing test suite alone does not establish real-world measurement accuracy.
 
 ## Issue triage
 
