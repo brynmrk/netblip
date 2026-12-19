@@ -55,6 +55,24 @@ jobs:
       - name: Windows process and CLI smoke tests
         run: node scripts/windows-smoke.cjs
 
+  audit:
+    name: npm security audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+      - name: Audit all dependencies (high and critical)
+        run: npm audit --audit-level=high
+      - name: Audit runtime dependencies (moderate and above)
+        if: ${{ !cancelled() }}
+        run: npm audit --omit=dev --audit-level=moderate
+
   package:
     name: npm package validation
     runs-on: ubuntu-latest
@@ -83,15 +101,16 @@ jobs:
 
   required-tests:
     name: Node.js tests
-    needs: [test, windows, package]
+    needs: [test, windows, package, audit]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require successful tests and packaging
+      - name: Require successful tests, packaging and security audit
         env:
           TEST_RESULT: ${{ needs.test.result }}
           WINDOWS_RESULT: ${{ needs.windows.result }}
+          AUDIT_RESULT: ${{ needs.audit.result }}
           PACKAGE_RESULT: ${{ needs.package.result }}
-        run: test "$TEST_RESULT" = success && test "$WINDOWS_RESULT" = success && test "$PACKAGE_RESULT" = success
+        run: test "$TEST_RESULT" = success && test "$WINDOWS_RESULT" = success && test "$PACKAGE_RESULT" = success && test "$AUDIT_RESULT" = success
