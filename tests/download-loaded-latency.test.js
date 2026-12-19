@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { createClock, createTransport } from './fixtures/simulated-network.js'
 import { createLatencyProbeRunner } from '../src/latency-probe.js'
 import { measureAdaptiveDownload } from '../src/adaptive-download.js'
+import { createLoadedLatencySampler } from '../src/loaded-latency.js'
+import { getEventListeners } from 'node:events'
 
 const downloadUrl = 'https://example.invalid/download?token=fixture'
 const probeUrl = 'https://cdn.nflxvideo.net/file?sig=abc%2Fdef'
@@ -66,11 +68,11 @@ test('warmup and inter-request headers never dispatch probes', async () => {
 		{ chunks: [{ bytes: 100000, delayMs: 10 }, { bytes: 1, delayMs: Infinity }] },
 		{ headersMs: 20, chunks: [{ bytes: 100000, delayMs: 10 }] },
 		{ headersMs: 150, chunks: [{ bytes: 100000, delayMs: 10 }, { bytes: 1, delayMs: Infinity }] },
-	], [head, head], { warmupDurationMs: 50, durationMs: 350 })
+	], [head, head, head], { warmupDurationMs: 50, durationMs: 350 })
 	await state.clock.advanceTo(400)
 	const result = await state.result
-	assert.deepEqual(state.probes.requests.map(r => r.at), [80, 240])
-	assert.deepEqual(result.loaded, { attempted: 2, successful: 1, failed: 0, discarded: 1, samples: [5] })
+	assert.deepEqual(state.probes.requests.map(r => r.at), [80, 240, 340])
+	assert.deepEqual(result.loaded, { attempted: 3, successful: 2, failed: 0, discarded: 1, samples: [5, 5] })
 	clean(state)
 })
 
@@ -138,4 +140,137 @@ test('invalid quality options reject before network activity', async () => {
 	const state = setup([], [], {}, { sampleIntervalMs: 99 })
 	await assert.rejects(state.result, RangeError)
 	clean(state)
+})
+
+test('inherited probe drain wakes download while an active window remains', async () => {
+	const clock = createClock()
+	const load = createTransport(clock, [{ chunks: [
+		{ bytes: 500000, delayMs: 10 }, { bytes: 500000, delayMs: 210 },
+	] }])
+	const probes = createTransport(clock, [{ headersMs: 50, ignoreAbort: true }, head, head])
+	const runner = createLatencyProbeRunner({ ...clock, fetch: probes.fetch })
+	const inherited = runner.start('https://example.invalid/ping', { deadlineMs: 5 })
+	await clock.advanceTo(5)
+	assert.equal((await inherited.result).status, 'timeout')
+	const result = measureAdaptiveDownload(downloadUrl, {
+		durationMs: 250, maxDownloadBytes: 1000000,
+		loadedLatency: { runner, url: 'https://example.invalid/ping', sampleIntervalMs: 100 },
+	}, { ...clock, fetch: load.fetch })
+	await clock.advanceTo(225)
+	assert.deepEqual((await result).loaded, { attempted: 2, successful: 2, failed: 0, discarded: 0, samples: [5, 5] })
+	assert.deepEqual(probes.requests.map(r => r.at), [0, 50, 150])
+	assert.equal(probes.requests[0].cancelled, 1)
+	clean({ load, probes, runner })
+})
+
+test('inherited drain after download exhaustion cannot dispatch or retain a phase subscription', async () => {
+	const clock = createClock()
+	const load = createTransport(clock, [{ chunks: [
+		{ bytes: 500000, delayMs: 10 }, { bytes: 500000, delayMs: 20 },
+	] }])
+	const probes = createTransport(clock, [{ headersMs: 80, ignoreAbort: true }])
+	const base = createLatencyProbeRunner({ ...clock, fetch: probes.fetch })
+	let subscriptions = 0
+	const runner = {
+		start: base.start, get busy() { return base.busy },
+		onAvailable(callback) {
+			subscriptions++
+			const unsubscribe = base.onAvailable(callback)
+			return () => { subscriptions--; unsubscribe() }
+		},
+	}
+	const old = runner.start('https://example.invalid/ping', { deadlineMs: 5 })
+	await clock.advanceTo(5)
+	assert.equal((await old.result).status, 'timeout')
+	const controller = new AbortController()
+	const result = measureAdaptiveDownload(downloadUrl, {
+		durationMs: 250, maxDownloadBytes: 1000000, signal: controller.signal,
+		loadedLatency: { runner, url: 'https://example.invalid/ping', sampleIntervalMs: 100 },
+	}, { ...clock, fetch: load.fetch })
+	await clock.advanceTo(35)
+	assert.deepEqual((await result).loaded, { attempted: 0, successful: 0, failed: 0, discarded: 0, samples: [] })
+	assert.equal(subscriptions, 0)
+	assert.equal(getEventListeners(controller.signal, 'abort').length, 0)
+	assert.equal(runner.busy, true)
+	await clock.advanceTo(80)
+	assert.equal(await old.drained, true)
+	assert.equal(probes.requests.length, 1)
+	clean({ load, probes, runner })
+})
+
+test('same timestamp closure discards success, failure and timeout in either callback order', async () => {
+	for (const kind of ['success', 'failed', 'timeout']) {
+		for (const closureFirst of [true, false]) {
+			const clock = createClock()
+			const probe = createTransport(clock, [{
+				bodyless: true, status: kind === 'failed' ? 503 : 200,
+				headersMs: kind === 'timeout' ? Infinity : 100,
+			}])
+			const runner = createLatencyProbeRunner({ ...clock, fetch: probe.fetch })
+			const sampler = createLoadedLatencySampler({
+				runner, url: 'https://example.invalid/ping', sampleIntervalMs: 100,
+				probeTimeoutMs: 100, maxProbesPerStage: 1,
+			}, { ...clock, deadlineMs: 250 })
+			if (closureFirst) clock.setTimeout(() => sampler.stop(), 100)
+			sampler.open()
+			if (!closureFirst) clock.setTimeout(() => sampler.stop(), 100)
+			await clock.advanceTo(100)
+			assert.deepEqual(sampler.snapshot(), { attempted: 1, successful: 0, failed: 0, discarded: 1, samples: [] })
+			assert.equal(runner.busy, false)
+			probe.assertConsumed()
+			probe.assertClean()
+		}
+	}
+})
+
+test('definitive probe timeout before close is failed and cadence does not catch up', async () => {
+	const state = setup([{ chunks: [
+		{ bytes: 500000, delayMs: 10 }, { bytes: 500000, delayMs: 240 },
+	] }], [{ headersMs: Infinity }, head, head], { durationMs: 300 }, { probeTimeoutMs: 100 })
+	await state.clock.advanceTo(250)
+	assert.deepEqual(state.probes.requests.map(r => r.at), [10, 110, 210])
+	assert.deepEqual((await state.result).loaded, { attempted: 3, successful: 2, failed: 1, discarded: 0, samples: [5, 5] })
+	clean(state)
+})
+
+test('slow probe drains in a later window without crossing observation identity', async () => {
+	const state = setup([
+		{ chunks: [{ bytes: 100000, delayMs: 10 }, { bytes: 100000, delayMs: 20 }] },
+		{ headersMs: 20, chunks: [{ bytes: 100000, delayMs: 10 }, { bytes: 700000, delayMs: 180 }] },
+	], [{ headersMs: 120, ignoreAbort: true }, head, head], { durationMs: 300 })
+	await state.clock.advanceTo(240)
+	assert.deepEqual(state.probes.requests.map(r => r.at), [10, 130, 230])
+	assert.deepEqual((await state.result).loaded, { attempted: 3, successful: 2, failed: 0, discarded: 1, samples: [5, 5] })
+	clean(state)
+})
+
+test('warmup consuming entire byte budget yields legacy no-sample and no quality dispatch', async () => {
+	const state = setup([{ chunks: [{ bytes: 1000000, delayMs: 10 }] }], [], { warmupDurationMs: 50 })
+	const rejected = assert.rejects(state.result, { code: 'NETBLIP_NO_SAMPLE', stage: 'download' })
+	await state.clock.advanceTo(50)
+	await rejected
+	clean(state)
+})
+
+test('null internal quality limits cannot bypass scheduler bounds', async () => {
+	for (const key of ['sampleIntervalMs', 'probeTimeoutMs', 'maxProbesPerStage']) {
+		const state = setup([], [], {}, { [key]: null })
+		await assert.rejects(state.result, RangeError)
+		clean(state)
+	}
+})
+
+test('settled observation is available before result promise callbacks', async () => {
+	const clock = createClock()
+	let time = 0
+	const runner = createLatencyProbeRunner({
+		...clock, now: () => time,
+		fetch() { time = 2; throw new Error('synchronous failure') },
+	})
+	const handle = runner.start('https://example.invalid/ping', { deadlineMs: 10 })
+	assert.equal(handle.startedAt, 0)
+	assert.deepEqual(handle.observation, { status: 'failed', method: 'head', startedAt: 0, endedAt: 2, deadlineMs: 10, elapsedMs: null })
+	assert.equal(await handle.result, handle.observation)
+	assert.equal(await handle.drained, true)
+	assert.equal(clock.pending(), 0)
 })
