@@ -21,6 +21,8 @@ jobs:
         node-version: ['18', '22', '24']
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
@@ -29,3 +31,16 @@ jobs:
         run: npm ci
       - name: Run tests
         run: npm test
+
+  required-tests:
+    name: Node.js tests
+    needs: test
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require successful test matrix
+        env:
+          TEST_RESULT: ${{ needs.test.result }}
+        run: test "$TEST_RESULT" = success
