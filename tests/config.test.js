@@ -1,4 +1,5 @@
-import { jest } from '@jest/globals';
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import { expect, each, fn, spyOn, clearMocks, restoreMocks, restoreGlobals } from './fixtures/native-helpers.js';
 import { resolveConfig, BUILTIN_DEFAULTS } from '../src/config.js';
 import { writeFileSync, unlinkSync, existsSync } from 'fs';
 import { join } from 'path';
@@ -41,7 +42,7 @@ describe('resolveConfig', () => {
     });
   });
 
-  it.each([
+  each([
     ['latencySamples', 0],
     ['latencySamples', 101],
     ['latencySamples', 1.5],
@@ -58,7 +59,7 @@ describe('resolveConfig', () => {
     expect(() => resolveConfig({ [name]: value })).toThrow(name);
   });
 
-  it.each([
+  each([
     ['provider', 'unsupported'],
     ['provider', 42],
     ['downloadUrl', 'file:///tmp/data'],
@@ -130,7 +131,7 @@ describe('resolveConfig', () => {
     writeFileSync(tmpConfig, 'not-valid-json');
     process.env.NETBLIP_CONFIG = tmpConfig;
 
-    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
     const config = resolveConfig();
     expect(config).toMatchObject(BUILTIN_DEFAULTS);
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('could not parse'));
