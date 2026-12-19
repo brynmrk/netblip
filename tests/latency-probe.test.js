@@ -301,3 +301,91 @@ test('idle hard timeout and parent abort preserve stage codes and precedence', a
 		clean(net, runner)
 	}
 })
+
+test('early timer wakeup does not shorten a fractional monotonic deadline', async () => {
+	const clock = createClock()
+	const net = createQualityTransport(clock, { probe: [{ bodyless: true, headersMs: 5.5 }] })
+	net.beginPhase('latency')
+	let first = true
+	const runner = createLatencyProbeRunner({
+		...clock, fetch: net.bindPhase().probe,
+		setTimeout(callback, delay) {
+			const adjusted = first ? delay - 2 : delay
+			first = false
+			return clock.setTimeout(callback, adjusted)
+		},
+	})
+	const handle = runner.start(head, { deadlineMs: 5.75 })
+	await clock.advanceTo(4)
+	assert.equal(runner.busy, true)
+	await clock.advanceTo(5.5)
+	assert.equal((await handle.result).elapsedMs, 5.5)
+	assert.equal(await handle.drained, true)
+	clean(net, runner)
+})
+
+test('deadline crossed during setup does not dispatch or retain resources', () => {
+	const clock = createClock()
+	const controller = new AbortController()
+	let reads = 0
+	let dispatches = 0
+	const runner = createLatencyProbeRunner({
+		...clock,
+		now: () => reads++ < 2 ? 0 : 5,
+		fetch: () => { dispatches++; assert.fail('expired dispatch') },
+	})
+	assert.equal(runner.start(head, { signal: controller.signal, deadlineMs: 5 }), null)
+	assert.equal(dispatches, 0)
+	assert.equal(runner.busy, false)
+	assert.equal(clock.pending(), 0)
+	assert.equal(getEventListeners(controller.signal, 'abort').length, 0)
+})
+
+test('unexpected HEAD body is cancelled and child aborted without changing success', async () => {
+	const clock = createClock()
+	let child
+	let cancelled = 0
+	let finishCancel
+	const cancellation = new Promise(resolve => { finishCancel = resolve })
+	const runner = createLatencyProbeRunner({
+		...clock,
+		fetch: async (url, options) => {
+			child = options.signal
+			return { status: 200, body: { cancel: () => { cancelled++; return cancellation } } }
+		},
+	})
+	const handle = runner.start(head, { deadlineMs: 10 })
+	assert.equal((await handle.result).status, 'success')
+	await clock.flush()
+	assert.equal(child.aborted, true)
+	assert.equal(cancelled, 1)
+	assert.equal(runner.busy, true)
+	assert.equal(runner.start(head, { deadlineMs: 10 }), null)
+	assert.equal(clock.pending(), 0)
+	finishCancel()
+	assert.equal(await handle.drained, true)
+	assert.equal(runner.busy, false)
+})
+
+test('malformed injected range chunks cannot satisfy the byte cap', async () => {
+	const clock = createClock()
+	let cancelled = 0
+	let released = 0
+	const runner = createLatencyProbeRunner({
+		...clock,
+		fetch: async () => ({
+			status: 206, headers: new Headers(rangeHeaders),
+			body: { getReader: () => ({
+				read: async () => ({ done: false, value: { byteLength: 1 } }),
+				cancel: async () => { cancelled++ },
+				releaseLock: () => { released++ },
+			}) },
+		}),
+	})
+	const handle = runner.start(cdn, { deadlineMs: 10 })
+	assert.equal((await handle.result).status, 'failed')
+	assert.equal(await handle.drained, true)
+	assert.equal(cancelled, 1)
+	assert.equal(released, 1)
+	assert.equal(clock.pending(), 0)
+})

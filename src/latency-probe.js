@@ -57,8 +57,8 @@ export function createLatencyProbeRunner(dependencies = {}) {
 	function start(url, { signal, deadlineMs } = {}) {
 		if (!Number.isFinite(deadlineMs)) throw new RangeError('Invalid probe deadline')
 		const method = latencyProbeMethod(url)
-		const startedAt = now()
-		if (outstanding || signal?.aborted || startedAt >= deadlineMs) return null
+		if (outstanding || signal?.aborted || now() >= deadlineMs) return null
+		let startedAt
 		outstanding = true
 		const controller = new AbortController()
 		let resolveResult
@@ -100,6 +100,16 @@ export function createLatencyProbeRunner(dependencies = {}) {
 			}
 		}
 		function abort() { settle('cancelled') }
+		function armDeadline() {
+			// Native timers may wake before a fractional monotonic deadline.
+			// Round up and recheck the clock rather than trusting timer delivery.
+			timer = schedule(() => {
+				if (observed) return
+				if (signal?.aborted) settle('cancelled')
+				else if (now() >= deadlineMs) settle('timeout')
+				else armDeadline()
+			}, Math.max(0, Math.ceil(deadlineMs - now())))
+		}
 		function check() {
 			if (signal?.aborted || controller.signal.aborted || now() >= deadlineMs) {
 				settle(signal?.aborted ? 'cancelled' : 'timeout')
@@ -108,7 +118,16 @@ export function createLatencyProbeRunner(dependencies = {}) {
 		}
 
 		signal?.addEventListener('abort', abort, { once: true })
-		timer = schedule(() => settle('timeout'), Math.max(0, deadlineMs - now()))
+		armDeadline()
+		// Setup is not a dispatch. Recheck the absolute cutoff immediately
+		// before invoking the transport, and do not consume an attempt if late.
+		startedAt = now()
+		if (signal?.aborted || startedAt >= deadlineMs) {
+			clear(timer)
+			signal?.removeEventListener('abort', abort)
+			outstanding = false
+			return null
+		}
 		// The operation owns late-response disposal even after result settles.
 		const drained = (async () => {
 			try {
@@ -129,6 +148,7 @@ export function createLatencyProbeRunner(dependencies = {}) {
 						const chunk = await reader.read()
 						check()
 						if (chunk.done) break
+						if (!(chunk.value instanceof Uint8Array)) throw new Error('Invalid range chunk')
 						bytes += chunk.value.byteLength
 						if (bytes > 1) throw new Error('Oversized range response')
 					}
@@ -137,6 +157,9 @@ export function createLatencyProbeRunner(dependencies = {}) {
 				}
 				// HEAD observation ends at validated headers; disposal is separate.
 				settle('success')
+				// No body is expected on HEAD. Cancel it and signal the underlying
+				// transport promptly without revising the validated header timing.
+				if (method === 'head' && response.body) controller.abort()
 			} catch {
 				settle('failed')
 			} finally {
