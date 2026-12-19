@@ -27,3 +27,12 @@ Remove secrets, access tokens, private endpoint URLs and sensitive network data.
 The maintainer will review reports as availability permits, coordinate remediation and disclosure through the private advisory, and publish an advisory or release when appropriate. No fixed response or remediation time is guaranteed. Please coordinate public disclosure through the private report.
 
 For ordinary bugs and measurement discrepancies without a security impact, use the [public issue forms](https://github.com/brynmrk/netblip/issues/new/choose).
+
+## Dependency security checks
+
+CI audits the committed npm lockfile on pull requests and pushes to main using the public npm registry. The audit does not install dependencies or execute lifecycle scripts.
+
+- `npm audit --audit-level=high` blocks high and critical findings across the full dependency tree.
+- `npm audit --omit=dev --audit-level=moderate` blocks moderate, high and critical runtime findings.
+
+Both reports are visible in CI logs, including findings below the blocking thresholds. Registry or audit execution errors fail the required check; retry transient failures rather than bypassing the check. Review lower-severity alerts through Dependabot and track remediation separately. A passing audit does not establish the absence of vulnerabilities.
