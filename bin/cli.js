@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { speedtest, loadHistory, computeTrends } from '../src/index.js';
-import { getHistoryPath, selectHistoryCohort } from '../src/history.js';
+import { getHistoryPath, selectHistoryCohort, watchHistorySummary } from '../src/history.js';
 import { PROVIDERS } from '../src/providers.js';
 import { resolveConfig } from '../src/config.js';
 import { existsSync, writeFileSync } from 'fs';
@@ -208,13 +208,11 @@ if (flags.watch) {
       if (runCount % 5 === 0) {
         const history = loadHistory(historyPath);
         if (history.length >= 5) {
-          const cohort = selectHistoryCohort(history);
-          const recent = cohort.slice(-5);
+          const { recent, excluded, trends } = watchHistorySummary(history);
           const avgDown = (recent.reduce((s, e) => s + e.download, 0) / recent.length).toFixed(1);
           const avgUp   = (recent.reduce((s, e) => s + e.upload, 0)   / recent.length).toFixed(1);
           const avgLat  = Math.round(recent.reduce((s, e) => s + e.latency.avg, 0) / recent.length);
-          const trends  = computeTrends(recent);
-          if (history.some(e => e.methodology?.mode === 'adaptive')) console.log('  Cohort: ' + (recent.at(-1).methodology?.mode ?? 'fixed') + ' | Excluded: ' + (history.length - cohort.length));
+          if (history.some(e => e.methodology?.mode === 'adaptive')) console.log('  Cohort: ' + (recent.at(-1).methodology?.mode ?? 'fixed') + ' | Excluded: ' + excluded);
           console.log(`\n  📊 Last ${recent.length} runs avg: ↓ ${avgDown} Mbps  ↑ ${avgUp} Mbps  ◉ ${avgLat}ms`);
           console.log(`     Trends: ↓ ${TREND_ICON[trends.download.trend]}  ↑ ${TREND_ICON[trends.upload.trend]}  ◉ ${TREND_ICON[trends.latency.trend]}\n`);
         }
