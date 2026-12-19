@@ -343,6 +343,7 @@ test('real download shares partial warmup bytes with measured phase and excludes
 	let requests = 0
 	let measuredStart
 	let measuredEnd
+	let clock = 0
 	let warmupClosed
 	const closure = new Promise(resolve => { warmupClosed = resolve })
 	let warmupObserved = false
@@ -360,11 +361,11 @@ test('real download shares partial warmup bytes with measured phase and excludes
 		}
 	}, async url => {
 		const result = await measureAdaptiveDownload(url, {
-			durationMs: 3000, warmupDurationMs: 500, timeoutMs: 6000,
+			durationMs: 3000, warmupDurationMs: 1500, timeoutMs: 8000,
 			maxDownloadBytes: 2 * chunk.length,
-		}, { fetch: async (target, options) => {
+		}, { now: () => clock, fetch: async (target, options) => {
 			const current = ++phase
-			if (current === 2) measuredStart = performance.now()
+			if (current === 2) measuredStart = clock
 			const response = await fetch(target, options)
 			const reader = response.body.getReader()
 			return { status: response.status, headers: response.headers, body: {
@@ -374,7 +375,7 @@ test('real download shares partial warmup bytes with measured phase and excludes
 							const value = await reader.read()
 							if (!value.done) {
 								if (current === 1) { warmupBytes += value.value.byteLength; warmupObserved = true }
-								else { measuredBytes += value.value.byteLength; measuredEnd = performance.now() }
+								else { measuredBytes += value.value.byteLength; clock += 100; measuredEnd = clock }
 							}
 							return value
 						},
@@ -395,6 +396,6 @@ test('real download shares partial warmup bytes with measured phase and excludes
 		// with an oversized final chunk. Its rate must not include warmup bytes.
 		const elapsed = measuredEnd - measuredStart
 		assert.ok(elapsed > 0)
-		assert.ok(result <= Math.round(chunk.length * 8 / (elapsed * 1000) * 100) / 100 + 0.01)
+		assert.equal(result, Math.round(chunk.length * 8 / (elapsed * 1000) * 100) / 100)
 	})
 })
