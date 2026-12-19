@@ -1,0 +1,113 @@
+{
+  "name": "Bug report",
+  "description": "Report a reproducible NetBlip defect",
+  "title": "[Bug]: ",
+  "body": [
+    {
+      "type": "markdown",
+      "attributes": {
+        "value": "Search existing issues first. Do not include secrets, tokens, public IP addresses, or private endpoint URLs. Report vulnerabilities privately via the Security tab."
+      }
+    },
+    {
+      "type": "input",
+      "id": "version",
+      "attributes": {
+        "label": "NetBlip version",
+        "description": "Installed package version or commit SHA."
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "environment",
+      "attributes": {
+        "label": "Environment",
+        "description": "Node.js version, OS, architecture, and relevant runtime/network details."
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "dropdown",
+      "id": "provider",
+      "attributes": {
+        "label": "Requested provider",
+        "description": "Select the configured provider.",
+        "options": [
+          "Cloudflare",
+          "Fast.com / Netflix CDN",
+          "Custom endpoint",
+          "Not applicable / unknown"
+        ]
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "dropdown",
+      "id": "interface",
+      "attributes": {
+        "label": "Interface",
+        "description": "Where does the issue occur?",
+        "options": [
+          "CLI",
+          "Programmatic API",
+          "Both",
+          "Other"
+        ]
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "reproduction",
+      "attributes": {
+        "label": "Steps to reproduce",
+        "description": "Include the exact command or minimal code and sanitized configuration."
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "expected",
+      "attributes": {
+        "label": "Expected behavior",
+        "description": "What should happen?"
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "actual",
+      "attributes": {
+        "label": "Actual behavior",
+        "description": "Include sanitized error messages, error codes, and stages where available."
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "context",
+      "attributes": {
+        "label": "Additional context",
+        "description": "Related issues or workarounds."
+      },
+      "validations": {
+        "required": false
+      }
+    }
+  ]
+}
