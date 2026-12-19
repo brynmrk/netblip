@@ -11,7 +11,7 @@ This file is the canonical, easy-to-find roadmap. It is linked near the top of t
 | **v0.2.2** | Correctness and release automation | Timeouts/cancellation, input validation, CLI configuration/history, safe CDN probes, npm Trusted Publishing | ✅ Released |
 | **v0.2.3** | Reliability & compatibility | [#1](https://github.com/brynmrk/netblip/issues/1) Node.js 18 + selective tests; [#9](https://github.com/brynmrk/netblip/issues/9) Fast.com token recovery and provider fallback; [#40](https://github.com/brynmrk/netblip/issues/40) MIT license and packaging | ✅ Released |
 | **v0.3.0** | **Measurement Engine Improvements** | Adaptive-duration download/upload measurements, optional warmup, sample aggregation, deterministic tests against simulated networks | ✅ Released and verified |
-| **v0.4.0** | Connection quality | Latency-under-load, jitter and bufferbloat signals with clear definitions and caveats | 📋 Planned |
+| **v0.4.0** | Connection quality | Latency-under-load, jitter and bufferbloat signals with clear definitions and caveats | 📋 Planned — issues #78–87 |
 | **v0.5.0** | Library and developer experience | Published TypeScript declarations, typed API surface, stable configuration examples | 📋 Planned |
 | **v1.0.0** | Production-readiness | Documented API guarantees, compatibility policy, CI coverage, release and upgrade guidance | 📋 Planned |
 
@@ -51,6 +51,8 @@ Release v0.2.3 was published through Trusted Publishing with signed provenance. 
 
 Published December 19, 2026 from commit `6cf7d55cdf1c4b1c21fa99e2482291ef52263d6f`. [Post-merge CI](https://github.com/brynmrk/netblip/actions/runs/50478450188) passed all eight checks (1060 tests); [Trusted Publishing](https://github.com/brynmrk/netblip/actions/runs/50479491593) passed 212/212 tests and published `netblip@0.3.0` with public access and `latest`. The maintainer independently confirmed npm `latest` and exact version, tarball SHA-1 `87be10d9e0eef121e52dd478d17950cda7479e08`, one verified registry signature and one verified provenance attestation with `npm audit signatures`, source repository `brynmrk/netblip`, workflow `.github/workflows/publish.yml`, tag `refs/tags/v0.3.0`, exact source SHA and [Sigstore log index 4486227360](https://search.sigstore.dev/?logIndex=4486227360). Clean residential Raspberry Pi ARM64 consumer (Node 24.24.0, npm 11.21.3): exact installation with no dependencies, license and help present, ESM exports and four bounded fixed/adaptive CLI/API loopback smoke checks passed. These are compatibility checks, not throughput accuracy evidence.
 
+[Finalization PR #77 post-merge acceptance](https://github.com/brynmrk/netblip/pull/77#issuecomment-7866102969): [CI 50481078769](https://github.com/brynmrk/netblip/actions/runs/50481078769) at `a1591e8d9fe6df5810046978ba0185d222c560ea` passed eight checks, 1060 tests, ten installations, twenty CLI and twenty API measurements, ten help checks, two Windows timeout regressions, five stalled-CDN regression environments, five watch checks, package/license validation and both audits with zero reported vulnerabilities. This is the v0.4.0 regression baseline.
+
 ## v0.3.0 acceptance criteria
 
 - Run throughput probes for a configurable duration without hanging or transferring unbounded data.
@@ -61,6 +63,33 @@ Published December 19, 2026 from commit `6cf7d55cdf1c4b1c21fa99e2482291ef52263d6
 - Preserve Node.js 18 compatibility, zero external dependencies, native tests and existing required CI/security gates.
 - Count actual received download bytes and only acknowledged successful uploads; exclude warmup bytes/time from reported throughput and document aggregation.
 - Preserve public result shape and existing CLI/config behavior; no version bump until release preparation.
+
+## v0.4.0 — Connection quality
+
+**Implementation tracker:** 0/10 issues closed at initialization. GitHub issue states are authoritative; update this section when scope, dependencies or completion change. Each issue lists acceptance criteria and regression constraints. Start with #78; no implementation or version bump is authorized by this planning PR.
+
+| Order | Issue | Deliverable | Depends on |
+| --- | --- | --- | --- |
+| 1 | [#78](https://github.com/brynmrk/netblip/issues/78) | Define bounded connection quality measurement contract | — |
+| 2 | [#79](https://github.com/brynmrk/netblip/issues/79) | Extend deterministic network harness for concurrent probes | #78 |
+| 3 | [#80](https://github.com/brynmrk/netblip/issues/80) | Refactor latency sampling into reusable bounded primitives | #78, #79 |
+| 4 | [#81](https://github.com/brynmrk/netblip/issues/81) | Implement download-loaded latency sampling | #80 |
+| 5 | [#82](https://github.com/brynmrk/netblip/issues/82) | Implement upload-loaded latency sampling | #80 |
+| 6 | [#83](https://github.com/brynmrk/netblip/issues/83) | Implement latency percentiles and bufferbloat indicators | #81, #82 |
+| 7 | [#84](https://github.com/brynmrk/netblip/issues/84) | Integrate opt-in API, CLI and configuration | #83 |
+| 8 | [#85](https://github.com/brynmrk/netblip/issues/85) | Integrate quality history, trends and watch mode | #84 |
+| 9 | [#86](https://github.com/brynmrk/netblip/issues/86) | Validate live providers, resources and compatibility | #85 |
+| 10 | [#87](https://github.com/brynmrk/netblip/issues/87) | Finalize documentation and release readiness | #86 |
+
+Issues #81 and #82 can proceed independently after #80; both must finish before #83. Keep the remaining sequence gated by dependencies. Review #78 before committing to exact public names, defaults, limits, sampling windows, statistics or supported mode combinations. Initial design preference is opt-in adaptive-only quality measurements; fixed remains the default. No subjective letter grades in scope.
+
+### v0.4.0 acceptance and regression gates
+
+- Define comparable idle and loaded HTTP probe latency, p50/p95, existing mean-absolute-deviation jitter and signed loaded-minus-idle deltas; distinguish insufficient or unsupported samples from valid zero values. HTTP failure is not packet loss; loaded latency is not proof of saturated-link bufferbloat or real-world accuracy.
+- Limit probe requests, bytes, concurrency and deadlines; no dispatch after stage completion, no leaked timers/sockets/promises, no extension of throughput hard deadlines, and no mixing probe bytes with goodput accounting. Preserve cancellation, signed URLs, provider/fallback, partial-stage behavior and native HTTP(S) upload acknowledgement.
+- Quality disabled preserves v0.3.0 public exports, result shape, default fixed mode, existing adaptive behavior, progress events, history compatibility and request behavior. Quality history is versioned and cohort-aware; avoid secrets or signed URLs in stored metadata.
+- Keep zero external runtime/dev dependencies, Node.js 18 compatibility, native tests, five-environment Ubuntu/Windows matrix, Windows timeout cleanup, watch smoke, package/license validation and both npm audits. Deterministic tests must not depend on public providers. Add candidate quality coverage without replacing fixed/adaptive coverage or moving the published v0.3.0 baseline.
+- Record exact reviewed SHA, CI and post-merge acceptance for each issue; #86 and #87 require bounded live-provider, resource and packed-consumer evidence plus reconciled documentation. No version bump until separate release preparation approval; tagging/publishing require separate approval and independent registry/provenance checks.
 
 ## How to track progress
 
