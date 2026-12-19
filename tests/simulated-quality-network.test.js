@@ -358,3 +358,68 @@ test('upload abort after headers shares one disposal promise with explicit cance
 	net.endPhase()
 	done(net)
 })
+
+test('scripted read failure records termination before cancellation and release', async () => {
+	const clock = createClock()
+	const reason = new Error('scripted read failure')
+	const net = createQualityTransport(clock, {
+		probe: [{ status: 206, chunks: [{ error: reason, delayMs: 5 }] }],
+	})
+	net.beginPhase('latency')
+	const pending = net.probe(url, { headers: { Range: 'bytes=0-0' } })
+	await clock.advanceTo(0)
+	const response = await pending
+	const reader = response.body.getReader()
+	const rejected = assert.rejects(reader.read(), error => error === reason)
+	await clock.advanceTo(5)
+	await rejected
+	const request = net.requests[0]
+	assert.equal(request.bodyEndedAt, 5)
+	assert.equal(request.bodyOutcome, 'read-error')
+	assert.equal(request.drainedAt, null)
+	await clock.advanceTo(7)
+	reader.releaseLock()
+	assert.equal(request.drainedAt, null)
+	await clock.advanceTo(10)
+	await response.body.cancel()
+	assert.equal(request.bodyEndedAt, 5)
+	assert.equal(request.bodyOutcome, 'read-error')
+	assert.equal(request.drainedAt, 10)
+	assert.equal(request.cancelled, 1)
+	assert.equal(request.released, 1)
+	net.endPhase()
+	done(net)
+})
+
+test('aborted pending read retains failure time through delayed cleanup', async () => {
+	const clock = createClock()
+	const reason = new Error('probe aborted')
+	const net = createQualityTransport(clock, {
+		probe: [{ status: 206, chunks: [{ bytes: 1, delayMs: Infinity }] }],
+	})
+	net.beginPhase('latency')
+	const controller = new AbortController()
+	const pending = net.probe(url, { signal: controller.signal })
+	await clock.advanceTo(0)
+	const reader = (await pending).body.getReader()
+	const rejected = assert.rejects(reader.read(), error => error === reason)
+	clock.setTimeout(() => controller.abort(reason), 5)
+	await clock.advanceTo(5)
+	await rejected
+	const request = net.requests[0]
+	assert.equal(request.bodyEndedAt, 5)
+	assert.equal(request.bodyOutcome, 'read-error')
+	assert.equal(request.drainedAt, null)
+	await clock.advanceTo(10)
+	await reader.cancel()
+	assert.equal(request.drainedAt, null)
+	await clock.advanceTo(12)
+	reader.releaseLock()
+	assert.equal(request.bodyEndedAt, 5)
+	assert.equal(request.bodyOutcome, 'read-error')
+	assert.equal(request.drainedAt, 12)
+	assert.equal(request.cancelled, 1)
+	assert.equal(request.released, 1)
+	net.endPhase()
+	done(net)
+})

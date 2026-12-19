@@ -114,11 +114,15 @@ export function createQualityTransport(clock, scripts = {}) {
 		let ended = false
 		let locked = false
 		let seenPayload = false
+		function recordBodyEnd(reason) {
+			if (request.bodyEndedAt !== null) return
+			request.bodyEndedAt = clock.now()
+			request.bodyOutcome = reason
+		}
 		function finish(reason) {
 			if (!ended) {
 				ended = true
-				request.bodyEndedAt = clock.now()
-				request.bodyOutcome = reason
+				recordBodyEnd(reason)
 				close(request, reason)
 				detachAbort()
 			}
@@ -159,6 +163,9 @@ export function createQualityTransport(clock, scripts = {}) {
 								}
 								return chunk
 							} catch (error) {
+								// A rejected read ends the observation, not the owned resources.
+								// Keep the first outcome even if disposal happens later.
+								recordBodyEnd('read-error')
 								close(request, 'read-error')
 								emit('read-error', request)
 								throw error
