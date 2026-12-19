@@ -1,10 +1,11 @@
 import { randomFillSync } from 'node:crypto'
+import { uploadTransport } from './upload-transport.js'
 import { NetworkAbortError, NetworkTimeoutError } from './network.js'
 
 // Internal stage API; public configuration integration belongs to #49.
 export async function measureAdaptiveUpload(url, options = {}, dependencies = {}) {
 	const { durationMs = 5000, maxUploadBytes = 20971520, maxUploadProbeBytes = 8388608, timeoutMs = 60000, signal } = options
-	const { now = () => performance.now(), fetch: transport = globalThis.fetch, setTimeout: schedule = globalThis.setTimeout, clearTimeout: clear = globalThis.clearTimeout } = dependencies
+	const { now = () => performance.now(), fetch: transport = uploadTransport, setTimeout: schedule = globalThis.setTimeout, clearTimeout: clear = globalThis.clearTimeout } = dependencies
 	if (!Number.isSafeInteger(durationMs) || durationMs < 250 || durationMs > 30000 ||
 		!Number.isSafeInteger(maxUploadBytes) || maxUploadBytes < 1 || maxUploadBytes > 104857600 ||
 		!Number.isSafeInteger(maxUploadProbeBytes) || maxUploadProbeBytes < 1 || maxUploadProbeBytes > 8388608 ||
@@ -54,7 +55,11 @@ export async function measureAdaptiveUpload(url, options = {}, dependencies = {}
 	function externalAbort() { terminate(new NetworkAbortError('upload', signal.reason)) }
 	function check() {
 		if (signal?.aborted) throw new NetworkAbortError('upload', signal.reason)
-		if (now() >= start + timeoutMs) throw new NetworkTimeoutError('upload', timeoutMs)
+		if (now() >= start + timeoutMs) {
+			const error = new NetworkTimeoutError('upload', timeoutMs)
+			terminate(error)
+			throw error
+		}
 		if (controller.signal.aborted) throw controller.signal.reason
 		if (now() >= deadline) { terminate(planned); throw planned }
 	}
@@ -84,6 +89,7 @@ export async function measureAdaptiveUpload(url, options = {}, dependencies = {}
 					throw new Error('Upload probe failed: ' + response.status)
 				}
 				const observed = now()
+				if (observed >= deadline) { check(); }
 				acknowledged += size
 				if (attempted === maxUploadBytes || count === 127) {
 					stoppedAt = observed
