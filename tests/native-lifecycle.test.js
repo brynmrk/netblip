@@ -162,8 +162,74 @@ test('native upload enforces 128 request cap independently of byte budget', { ti
 		req.on('end', () => res.end())
 	}, async url => {
 		assert.ok(await measureAdaptiveUpload(url, {
-			durationMs: 5000, timeoutMs: 8000, maxUploadBytes: 1024, maxUploadProbeBytes: 1,
+			durationMs: 5000, timeoutMs: 8000, maxUploadBytes: 1048576, maxUploadProbeBytes: 4096,
 		}) > 0)
 		assert.equal(requests, 128)
+	})
+})
+
+test('early native response cannot acknowledge an unfinished large body', { timeout: 10000 }, async () => {
+	await withServer((req, res) => {
+		req.pause()
+		res.writeHead(200, { Connection: 'close' })
+		res.end()
+	}, async url => {
+		await assert.rejects(uploadTransport(url, {
+			body: new Uint8Array(8388608), headers: {}, awaitClose: true,
+		}), /before request body completion|closed before response|ECONNRESET|EPIPE/)
+	})
+})
+
+test('warmup cancellation waits for native request close before measured dispatch', { timeout: 10000 }, async () => {
+	let dispatched = 0
+	let closed = false
+	await withServer((req, res) => {
+		req.resume()
+		if (dispatched > 1) req.on('end', () => res.end())
+	}, async url => {
+		const { request } = await import('node:http')
+		const result = await measureAdaptiveUpload(url, {
+			durationMs: 1000, warmupDurationMs: 100, timeoutMs: 4000,
+			maxUploadBytes: 131072, maxUploadProbeBytes: 65536,
+		}, { fetch: (target, options) => {
+			dispatched++
+			if (dispatched > 1) assert.ok(closed)
+			return uploadTransport(target, options, {
+				httpRequest: (url, opts, callback) => {
+					const req = request(url, opts, callback)
+					if (dispatched === 1) req.once('close', () => { closed = true })
+					return req
+				},
+			})
+		} })
+		assert.ok(result > 0)
+		assert.equal(dispatched, 2)
+	})
+})
+
+test('unsettled warmup cleanup respects absolute stage timeout and never dispatches measured probe', { timeout: 5000 }, async () => {
+	let calls = 0
+	let release
+	const pending = new Promise(resolve => { release = resolve })
+	await withServer((req, res) => {
+		req.resume()
+		req.on('end', () => res.end())
+	}, async url => {
+		try {
+			await assert.rejects(measureAdaptiveUpload(url, {
+				durationMs: 250, warmupDurationMs: 50, timeoutMs: 500,
+				maxUploadBytes: 131072, maxUploadProbeBytes: 65536,
+			}, { fetch: async (target, options) => {
+				calls++
+				const response = await uploadTransport(target, options)
+				return { status: response.status, body: { async cancel() {
+					await response.body.cancel()
+					await pending
+				} } }
+			} }), { code: 'NETBLIP_TIMEOUT', stage: 'upload' })
+			assert.equal(calls, 1)
+		} finally { release() }
+		await new Promise(resolve => setImmediate(resolve))
+		assert.equal(calls, 1)
 	})
 })
