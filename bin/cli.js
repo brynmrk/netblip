@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { speedtest, loadHistory, computeTrends } from '../src/index.js';
-import { getHistoryPath } from '../src/history.js';
+import { getHistoryPath, selectHistoryCohort, watchHistorySummary } from '../src/history.js';
 import { PROVIDERS } from '../src/providers.js';
 import { resolveConfig } from '../src/config.js';
 import { existsSync, writeFileSync } from 'fs';
@@ -29,8 +29,30 @@ const selectedStages = args.includes('--only')
   : null;
 
 let cliConfig;
+const adaptiveOverrides = {};
+const modeOverrides = {};
 try {
+  for (const [flag, key] of Object.entries({
+    '--duration-ms': 'durationMs', '--warmup-duration-ms': 'warmupDurationMs',
+    '--max-download-bytes': 'maxDownloadBytes', '--max-upload-bytes': 'maxUploadBytes',
+    '--max-upload-probe-bytes': 'maxUploadProbeBytes',
+  })) {
+    if (args.includes(flag)) {
+      if (args.filter(arg => arg === flag).length !== 1) throw new Error('Duplicate option: ' + flag);
+      const raw = getFlag(flag);
+      adaptiveOverrides[key] = raw && /^\d+$/.test(raw) ? Number(raw) : NaN;
+    }
+  }
+  if (args.includes('--measurement-mode')) {
+    if (args.filter(arg => arg === '--measurement-mode').length !== 1) throw new Error('Duplicate measurement mode');
+    modeOverrides.measurementMode = getFlag('--measurement-mode');
+  }
+  if (args.includes('--adaptive')) {
+    if (args.includes('--measurement-mode') && modeOverrides.measurementMode !== 'adaptive') throw new Error('Conflicting measurement modes');
+    modeOverrides.measurementMode = 'adaptive';
+  }
   cliConfig = resolveConfig({
+    ...modeOverrides, adaptive: adaptiveOverrides,
     ...(flags.provider ? { provider: flags.provider } : {}),
     ...(selectedStages ? { stages: selectedStages } : {}),
   });
@@ -53,6 +75,10 @@ if (flags.help) {
     npx netblip                        Run a speed test (results not saved)
     npx netblip --provider fast        Use fast.com (Netflix) as test provider
     npx netblip --provider cloudflare  Use Cloudflare (default)
+    npx netblip --adaptive             Opt in to adaptive measurement
+    npx netblip --measurement-mode fixed|adaptive
+    --duration-ms, --warmup-duration-ms, --max-download-bytes,
+    --max-upload-bytes, --max-upload-probe-bytes
     npx netblip --save                 Run and save result to history
     npx netblip --only download        Measure only download speed
     npx netblip --only latency,upload  Measure selected stages (no history)
@@ -72,6 +98,10 @@ if (flags.help) {
     See netblip.config.example.json for all options.
 
   Env vars:
+    NETBLIP_MEASUREMENT_MODE  fixed|adaptive
+    NETBLIP_ADAPTIVE_DURATION_MS, NETBLIP_ADAPTIVE_WARMUP_DURATION_MS
+    NETBLIP_ADAPTIVE_MAX_DOWNLOAD_BYTES, NETBLIP_ADAPTIVE_MAX_UPLOAD_BYTES
+    NETBLIP_ADAPTIVE_MAX_UPLOAD_PROBE_BYTES
     NETBLIP_PROVIDER         Provider name (cloudflare|fast)
     NETBLIP_SAVE_HISTORY=1   Always save results
     NETBLIP_HISTORY_FILE     Custom history file path
@@ -88,7 +118,9 @@ if (flags.history) {
     process.exit(0);
   }
 
-  const trends = computeTrends(history);
+  const cohort = selectHistoryCohort(history);
+  const trends = computeTrends(cohort);
+  if (history.some(e => e.methodology?.mode === 'adaptive')) console.log('  Cohort: ' + (cohort.at(-1).methodology?.mode ?? 'fixed') + ' | Excluded: ' + (history.length - cohort.length));
   const TREND_ICON = { improving: '📈', declining: '📉', stable: '➡️ ' };
 
   console.log(`\n  netblip — history & trends (${trends.count} runs)\n`);
@@ -100,7 +132,7 @@ if (flags.history) {
   console.log();
 
   // Last 5 entries
-  const recent = history.slice(-5);
+  const recent = cohort.slice(-5);
   console.log('  Recent runs:');
   for (const e of recent) {
     console.log(`    ${e.timestamp.slice(0, 16).replace('T', ' ')}  ↓ ${e.download} Mbps  ↑ ${e.upload} Mbps  ◉ ${e.latency.avg}ms`);
@@ -152,9 +184,9 @@ if (flags.watch) {
 
     try {
       const result = await speedtest({
+        ...cliConfig,
         onProgress: progress,
         saveHistory: true,
-        ...(flags.provider ? { provider: flags.provider } : {}),
       });
 
       process.stdout.write('\r' + ' '.repeat(40) + '\r');
@@ -176,12 +208,12 @@ if (flags.watch) {
       if (runCount % 5 === 0) {
         const history = loadHistory(historyPath);
         if (history.length >= 5) {
-          const recent = history.slice(-5);
+          const { recent, excluded, trends } = watchHistorySummary(history);
           const avgDown = (recent.reduce((s, e) => s + e.download, 0) / recent.length).toFixed(1);
           const avgUp   = (recent.reduce((s, e) => s + e.upload, 0)   / recent.length).toFixed(1);
           const avgLat  = Math.round(recent.reduce((s, e) => s + e.latency.avg, 0) / recent.length);
-          const trends  = computeTrends(recent);
-          console.log(`\n  📊 Last 5 runs avg: ↓ ${avgDown} Mbps  ↑ ${avgUp} Mbps  ◉ ${avgLat}ms`);
+          if (history.some(e => e.methodology?.mode === 'adaptive')) console.log('  Cohort: ' + (recent.at(-1).methodology?.mode ?? 'fixed') + ' | Excluded: ' + excluded);
+          console.log(`\n  📊 Last ${recent.length} runs avg: ↓ ${avgDown} Mbps  ↑ ${avgUp} Mbps  ◉ ${avgLat}ms`);
           console.log(`     Trends: ↓ ${TREND_ICON[trends.download.trend]}  ↑ ${TREND_ICON[trends.upload.trend]}  ◉ ${TREND_ICON[trends.latency.trend]}\n`);
         }
       } else {
@@ -237,10 +269,9 @@ function progress({ stage }) {
 
 try {
   const result = await speedtest({
-    onProgress: progress,
+    ...cliConfig,
     ...(flags.save ? { saveHistory: true } : {}),
-    ...(flags.provider ? { provider: flags.provider } : {}),
-    ...(selectedStages ? { stages: selectedStages } : {}),
+    onProgress: progress,
   });
 
   process.stdout.write('\r' + ' '.repeat(40) + '\r');

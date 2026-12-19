@@ -5,7 +5,18 @@ import { homedir } from 'os';
 /**
  * Built-in defaults
  */
+export const ADAPTIVE_DEFAULTS = Object.freeze({
+  durationMs: 5000, warmupDurationMs: 0, maxDownloadBytes: 52428800,
+  maxUploadBytes: 20971520, maxUploadProbeBytes: 8388608,
+});
+export const ADAPTIVE_ENV = {
+  durationMs: 'DURATION_MS', warmupDurationMs: 'WARMUP_DURATION_MS',
+  maxDownloadBytes: 'MAX_DOWNLOAD_BYTES', maxUploadBytes: 'MAX_UPLOAD_BYTES',
+  maxUploadProbeBytes: 'MAX_UPLOAD_PROBE_BYTES',
+};
 export const BUILTIN_DEFAULTS = {
+  measurementMode: 'fixed',
+  adaptive: ADAPTIVE_DEFAULTS,
   provider:       'cloudflare', // 'cloudflare' | 'fast'
   latencyUrl:     null,         // null = resolved from provider
   downloadUrl:    null,
@@ -79,6 +90,11 @@ function envOverrides() {
   }
   if (process.env.NETBLIP_SAVE_HISTORY)    out.saveHistory    = process.env.NETBLIP_SAVE_HISTORY !== '0';
   if (process.env.NETBLIP_HISTORY_FILE)    out.historyFile    = process.env.NETBLIP_HISTORY_FILE;
+  if (process.env.NETBLIP_MEASUREMENT_MODE !== undefined) out.measurementMode = process.env.NETBLIP_MEASUREMENT_MODE;
+  for (const [key, suffix] of Object.entries(ADAPTIVE_ENV)) {
+    const value = process.env['NETBLIP_ADAPTIVE_' + suffix];
+    if (value !== undefined) (out.adaptive ??= {})[key] = value.trim() ? Number(value) : NaN;
+  }
   return out;
 }
 
@@ -119,7 +135,8 @@ function validateConfig(config) {
     } catch {
       throw new TypeError(`${name} must be an HTTP(S) URL`);
     }
-    if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname) {
+    if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname ||
+      (config.measurementMode === 'adaptive' && (parsed.username || parsed.password))) {
       throw new TypeError(`${name} must be an HTTP(S) URL`);
     }
   }
@@ -145,6 +162,19 @@ function validateConfig(config) {
     throw new Error('Saving history requires all latency, download, and upload stages');
   }
 
+  if (!['fixed', 'adaptive'].includes(config.measurementMode)) throw new TypeError('Invalid measurementMode');
+  for (const [key, value] of Object.entries(config.adaptive)) {
+    const min = key === 'durationMs' ? 250 : key === 'warmupDurationMs' ? 0 : 1;
+    const max = key.endsWith('DurationMs') || key === 'durationMs' ? 30000 : key === 'maxUploadProbeBytes' ? 8388608 : 104857600;
+    validateNumber('adaptive.' + key, value, { min, max, integer: true });
+  }
+  if (config.measurementMode === 'adaptive') {
+    for (const stage of ['download', 'upload']) {
+      if (config.stages.includes(stage) && config.adaptive.durationMs + config.adaptive.warmupDurationMs >= config[stage + 'TimeoutMs']) {
+        throw new RangeError('Adaptive duration plus warmup must be below ' + stage + ' timeout');
+      }
+    }
+  }
   return config;
 }
 
@@ -157,10 +187,22 @@ export function resolveConfig(runtimeOpts = {}) {
   const filePath = findConfigFile();
   const fileConfig = loadFileConfig(filePath);
 
+  const env = envOverrides();
+  const adaptive = { ...ADAPTIVE_DEFAULTS };
+  for (const layer of [fileConfig ?? {}, env, runtimeOpts ?? {}]) {
+    if (!Object.hasOwn(layer, 'adaptive')) continue;
+    const value = layer.adaptive;
+    if (!value || typeof value !== 'object' || Array.isArray(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) throw new TypeError('adaptive must be an object');
+    for (const key of Object.keys(value)) {
+      if (!Object.hasOwn(ADAPTIVE_DEFAULTS, key)) throw new TypeError('Unknown adaptive option: ' + key);
+      adaptive[key] = value[key];
+    }
+  }
   return validateConfig({
     ...BUILTIN_DEFAULTS,
     ...fileConfig,
-    ...envOverrides(),
+    ...env,
     ...runtimeOpts,
+    adaptive,
   });
 }
