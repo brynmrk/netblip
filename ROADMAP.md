@@ -66,7 +66,7 @@ Published December 19, 2026 from commit `6cf7d55cdf1c4b1c21fa99e2482291ef52263d6
 
 ## v0.4.0 — Connection quality
 
-**Implementation tracker:** 0/10 issues closed at initialization. GitHub issue states are authoritative; update this section when scope, dependencies or completion change. Each issue lists acceptance criteria and regression constraints. Start with #78; no implementation or version bump is authorized by this planning PR.
+**Implementation tracker:** 1/10 issues closed. [#78 accepted](https://github.com/brynmrk/netblip/issues/78#issuecomment-7869653778); #79 is next. GitHub issue states are authoritative; update this section when scope, dependencies or completion change. Each issue lists acceptance criteria and regression constraints. No version bump until separate release preparation.
 
 | Order | Issue | Deliverable | Depends on |
 | --- | --- | --- | --- |
@@ -81,9 +81,9 @@ Published December 19, 2026 from commit `6cf7d55cdf1c4b1c21fa99e2482291ef52263d6
 | 9 | [#86](https://github.com/brynmrk/netblip/issues/86) | Validate live providers, resources and compatibility | #85 |
 | 10 | [#87](https://github.com/brynmrk/netblip/issues/87) | Finalize documentation and release readiness | #86 |
 
-Design contract for #78: [Connection quality measurement contract](./docs/CONNECTION_QUALITY_CONTRACT.md). The design is subject to PR review before dependent implementation.
+Design contract for #78: [Connection quality measurement contract](./docs/CONNECTION_QUALITY_CONTRACT.md). Accepted through PR #89 and post-merge CI 50504484346.
 
-Issues #81 and #82 can proceed independently after #80; both must finish before #83. Keep the remaining sequence gated by dependencies. Review #78 before committing to exact public names, defaults, limits, sampling windows, statistics or supported mode combinations. Initial design preference is opt-in adaptive-only quality measurements; fixed remains the default. No subjective letter grades in scope.
+Issues #81 and #82 can proceed independently after #80; both must finish before #83. Keep the remaining sequence gated by dependencies. Follow the accepted #78 contract for names, defaults, limits, sampling windows, statistics and supported mode combinations. Quality is opt-in and adaptive-only; fixed remains the default. No subjective letter grades in scope.
 
 ### v0.4.0 acceptance and regression gates
 
