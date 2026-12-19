@@ -12,7 +12,6 @@ on:
         description: Existing GitHub release tag to publish
         required: true
         type: string
-        default: v0.2.2
 
 permissions:
   contents: read
@@ -37,7 +36,7 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           TAG="${RELEASE_TAG:-$INPUT_TAG}"
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Invalid release tag: $TAG"
             exit 1
           fi
@@ -52,7 +51,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
-        run: gh release view "$RELEASE_TAG" >/dev/null
+        run: |
+          set -euo pipefail
+          gh release view "$RELEASE_TAG" --json isDraft,isPrerelease --jq '(.isDraft == false and .isPrerelease == false)' | grep -Fx true
       - name: Set up Node.js for npm OIDC
         uses: actions/setup-node@v6
         with:
@@ -81,4 +82,4 @@ jobs:
             exit 0
           fi
           # npm obtains a short-lived OIDC token; provenance is automatic.
-          npm publish --access public
+          npm publish --access public --tag latest
