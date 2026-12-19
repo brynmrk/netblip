@@ -66,11 +66,13 @@ async function fixture(run, { stalled = false, history = [], builtin = false } =
 		}
 		await run({ start, waitFor, counts, read: () => JSON.parse(readFileSync(historyFile, 'utf8')), output: () => output,
 			stop: async signal => {
-				const start = Date.now()
 				child.kill(signal)
-				const result = await exited
-				assert.ok(Date.now() - start < 5000, 'Shutdown exceeded five seconds')
-				return result
+				let timer
+				try {
+					return await Promise.race([exited, new Promise((_, reject) => {
+						timer = setTimeout(() => reject(new Error('Shutdown exceeded five seconds')), 5000)
+					})])
+				} finally { clearTimeout(timer) }
 			} })
 	} finally {
 		if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
