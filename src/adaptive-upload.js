@@ -1,0 +1,117 @@
+import { randomFillSync } from 'node:crypto'
+import { NetworkAbortError, NetworkTimeoutError } from './network.js'
+
+// Internal stage API; public configuration integration belongs to #49.
+export async function measureAdaptiveUpload(url, options = {}, dependencies = {}) {
+	const { durationMs = 5000, maxUploadBytes = 20971520, maxUploadProbeBytes = 8388608, timeoutMs = 60000, signal } = options
+	const { now = () => performance.now(), fetch: transport = globalThis.fetch, setTimeout: schedule = globalThis.setTimeout, clearTimeout: clear = globalThis.clearTimeout } = dependencies
+	if (!Number.isSafeInteger(durationMs) || durationMs < 250 || durationMs > 30000 ||
+		!Number.isSafeInteger(maxUploadBytes) || maxUploadBytes < 1 || maxUploadBytes > 104857600 ||
+		!Number.isSafeInteger(maxUploadProbeBytes) || maxUploadProbeBytes < 1 || maxUploadProbeBytes > 8388608 ||
+		!Number.isSafeInteger(timeoutMs) || timeoutMs <= durationMs || timeoutMs > 2147483647) {
+		throw new RangeError('Invalid adaptive upload limits')
+	}
+	if (signal?.aborted) throw new NetworkAbortError('upload', signal.reason)
+	const controller = new AbortController()
+	const planned = new Error('Measurement deadline')
+	const start = now()
+	const deadline = start + durationMs
+	const cap = Math.min(maxUploadProbeBytes, maxUploadBytes)
+	let size = Math.min(262144, cap)
+	let attempted = 0
+	let acknowledged = 0
+	let stoppedAt
+	let rejectPending
+	function dispose(response) {
+		try { Promise.resolve(response?.body?.cancel()).catch(() => {}) } catch {}
+	}
+	function race(operation) {
+		return new Promise((resolve, reject) => {
+			rejectPending = reject
+			Promise.resolve(operation).then(response => {
+				if (rejectPending !== reject) { dispose(response); return }
+				rejectPending = undefined
+				resolve(response)
+			}, error => {
+				if (rejectPending !== reject) return
+				rejectPending = undefined
+				reject(error)
+			})
+			if (controller.signal.aborted) {
+				rejectPending = undefined
+				reject(controller.signal.reason)
+			}
+		})
+	}
+	function terminate(reason) {
+		if (controller.signal.aborted) return
+		stoppedAt = now()
+		const reject = rejectPending
+		rejectPending = undefined
+		controller.abort(reason)
+		reject?.(reason)
+	}
+	function externalAbort() { terminate(new NetworkAbortError('upload', signal.reason)) }
+	function check() {
+		if (signal?.aborted) throw new NetworkAbortError('upload', signal.reason)
+		if (now() >= start + timeoutMs) throw new NetworkTimeoutError('upload', timeoutMs)
+		if (controller.signal.aborted) throw controller.signal.reason
+		if (now() >= deadline) { terminate(planned); throw planned }
+	}
+	const deadlineTimer = schedule(() => terminate(now() >= start + timeoutMs ? new NetworkTimeoutError('upload', timeoutMs) : planned), durationMs)
+	const hardTimer = schedule(() => terminate(new NetworkTimeoutError('upload', timeoutMs)), timeoutMs)
+	signal?.addEventListener('abort', externalAbort, { once: true })
+	try {
+		for (let count = 0; count < 128 && attempted < maxUploadBytes; count++) {
+			check()
+			const probeStart = now()
+			size = Math.min(size, cap, maxUploadBytes - attempted)
+			let payload = randomFillSync(new Uint8Array(size))
+			check()
+			attempted += size
+			let operation
+			try {
+				operation = transport(url, {
+					method: 'POST', body: payload, cache: 'no-store', redirect: 'error',
+					headers: { 'Content-Type': 'application/octet-stream' }, signal: controller.signal,
+				})
+			} finally { payload = undefined }
+			const response = await race(operation)
+			operation = undefined
+			try {
+				check()
+				if (response.status < 200 || response.status >= 300 || !Number.isInteger(response.status)) {
+					throw new Error('Upload probe failed: ' + response.status)
+				}
+				const observed = now()
+				acknowledged += size
+				if (attempted === maxUploadBytes || count === 127) {
+					stoppedAt = observed
+					break
+				}
+				const elapsed = observed - probeStart
+				const estimate = elapsed > 0 ? Math.floor(size * 500 / elapsed) : size * 2
+				size = Math.max(1, Math.min(size * 2, Math.max(Math.ceil(size / 2), estimate), cap, maxUploadBytes - attempted))
+			} finally { dispose(response) }
+		}
+	} catch (error) {
+		if (signal?.aborted) throw new NetworkAbortError('upload', signal.reason)
+		if (now() >= start + timeoutMs) throw new NetworkTimeoutError('upload', timeoutMs)
+		if (error !== planned) throw error
+	} finally {
+		clear(deadlineTimer)
+		clear(hardTimer)
+		signal?.removeEventListener('abort', externalAbort)
+	}
+	if (signal?.aborted) throw new NetworkAbortError('upload', signal.reason)
+	if (now() >= start + timeoutMs) throw new NetworkTimeoutError('upload', timeoutMs)
+	const elapsed = (stoppedAt ?? now()) - start
+	const mbps = acknowledged * 8 / (elapsed * 1000)
+	if (!acknowledged || elapsed <= 0 || !Number.isFinite(mbps)) {
+		const error = new Error('No valid adaptive upload sample')
+		error.code = 'NETBLIP_NO_SAMPLE'
+		error.stage = 'upload'
+		throw error
+	}
+	return Math.round(mbps * 100) / 100
+}
