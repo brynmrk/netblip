@@ -11,7 +11,7 @@ import { resolveProvider } from '../src/providers.js'
 for (const key of Object.keys(process.env)) {
 	if (key.startsWith('NETBLIP_')) delete process.env[key]
 }
-console.log(JSON.stringify({ node: process.version, platform: process.platform }))
+console.log(JSON.stringify({ node: process.version, platform: process.platform, providerTimeoutMs: 15000 }))
 const home = mkdtempSync(join(tmpdir(), 'netblip-live-'))
 process.env.HOME = process.env.USERPROFILE = home
 process.env.NETBLIP_CONFIG = join(home, 'empty.json')
@@ -24,8 +24,23 @@ let failed = false
 let inconclusive = false
 let expectedUrl
 let observed = []
+let discovery = []
 globalThis.fetch = async (url, options) => {
-	const response = await original(url, options)
+	const target = new URL(url)
+	const phase = target.hostname === 'fast.com' ? (target.pathname === '/' ? 'homepage' : 'bundle') : target.hostname === 'api.fast.com' ? 'api' : options?.headers?.Range === 'bytes=0-0' && target.hostname.endsWith('.nflxvideo.net') ? 'cdn-probe' : null
+	const event = phase ? { phase, elapsedMs: 0, state: 'pending' } : null
+	const started = performance.now()
+	if (event) discovery.push(event)
+	let response
+	try {
+		response = await original(url, options)
+		if (event) { event.state = 'headers'; event.status = response.status }
+	} catch (error) {
+		if (event) event.state = options?.signal?.aborted ? 'aborted' : 'failed'
+		throw error
+	} finally {
+		if (event) event.elapsedMs = Math.round(performance.now() - started)
+	}
 	if (options?.redirect === 'error') {
 		const encoding = response.headers.get('content-encoding') ?? 'identity'
 		const preserved = expectedUrl === undefined || String(url) === expectedUrl
@@ -36,16 +51,17 @@ globalThis.fetch = async (url, options) => {
 async function run(name, operation) {
 	const start = performance.now()
 	observed = []
+	discovery = []
 	try {
 		const result = await operation()
-		console.log(JSON.stringify({ name, ok: !result?.inconclusive, elapsedMs: Math.round(performance.now() - start), result, downloadResponses: observed }))
+		console.log(JSON.stringify({ name, ok: !result?.inconclusive, elapsedMs: Math.round(performance.now() - start), result, downloadResponses: observed, discovery }))
 	} catch (error) {
 		failed = true
-		console.log(JSON.stringify({ name, ok: false, elapsedMs: Math.round(performance.now() - start), code: ['NETBLIP_NO_SAMPLE', 'NETBLIP_ABORTED', 'NETBLIP_TIMEOUT', 'ERR_ASSERTION'].includes(error.code) ? error.code : null, stage: ['download', 'upload', 'provider', 'latency'].includes(error.stage) ? error.stage : null, downloadResponses: observed }))
+		console.log(JSON.stringify({ name, ok: false, elapsedMs: Math.round(performance.now() - start), code: ['NETBLIP_NO_SAMPLE', 'NETBLIP_ABORTED', 'NETBLIP_TIMEOUT', 'ERR_ASSERTION'].includes(error.code) ? error.code : null, stage: ['download', 'upload', 'provider', 'latency'].includes(error.stage) ? error.stage : null, downloadResponses: observed, discovery }))
 	}
 }
 const adaptive = { durationMs: 2000, maxDownloadBytes: 2097152, maxUploadBytes: 2097152, maxUploadProbeBytes: 262144 }
-const base = { measurementMode: 'adaptive', adaptive, latencySamples: 1, saveHistory: false, providerTimeoutMs: 12000, downloadTimeoutMs: 8000, uploadTimeoutMs: 8000 }
+const base = { measurementMode: 'adaptive', adaptive, latencySamples: 1, saveHistory: false, downloadTimeoutMs: 8000, uploadTimeoutMs: 8000 }
 try {
 	await run('cloudflare-fixed', async () => {
 		const result = await speedtest({ ...base, measurementMode: 'fixed', stages: ['download','upload'], downloadUrl: 'https://speed.cloudflare.com/__down?bytes=1048576', uploadSizeMB: 0.25 })
@@ -87,7 +103,7 @@ try {
 		return { mbps, statuses }
 	})
 	await run('fast-discovery-and-signed-download', async () => {
-		const provider = await resolveProvider('fast', { timeoutMs: 12000 })
+		const provider = await resolveProvider('fast')
 		console.log(JSON.stringify({ resolvedProvider: provider.provider }))
 		assert.equal(provider.provider, 'fast')
 		expectedUrl = provider.downloadUrl
