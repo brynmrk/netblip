@@ -197,6 +197,10 @@ Watch mode runs the full test repeatedly, **always saves successful results**, a
 
 **Bandwidth warning:** Each default successful Cloudflare run transfers approximately **25 MB down and 10 MiB up**, excluding overhead. At a 60-second interval, this can exceed **50 GB per day**. Use a longer interval on metered connections.
 
+## Contributing and security
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for development and pull request guidance, and [SECURITY.md](./SECURITY.md) for supported versions and private vulnerability reporting.
+
 ## Development
 
 ```bash
