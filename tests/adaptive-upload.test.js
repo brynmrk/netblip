@@ -187,7 +187,7 @@ test('native transport rejects an early response while large request is backpres
 	try {
 		await assert.rejects(uploadTransport('http://127.0.0.1:' + server.address().port, {
 			body: new Uint8Array(8388608), headers: {}, signal: controller.signal,
-		}), /before request body completion/)
+		}), error => error.code === 'ECONNRESET' || /before request body completion/.test(error.message))
 	} finally {
 		clearTimeout(timer)
 		controller.abort()
@@ -214,4 +214,32 @@ test('intermediate sizing uses measured rate rather than always doubling', async
 	assert.equal(await result, 9.44)
 	assert.deepEqual(transport.requests.map(r => r.bytes), [262144, 327680])
 	transport.assertClean()
+})
+
+test('transport deterministically rejects headers before finish and destroys both streams', async () => {
+	const { EventEmitter } = await import('node:events')
+	const { uploadTransport } = await import('../src/upload-transport.js')
+	const req = new EventEmitter()
+	const res = new EventEmitter()
+	let destroyed = 0
+	req.destroy = res.destroy = () => { destroyed++ }
+	res.statusCode = 200
+	req.end = () => { req.emit('response', res) }
+	await assert.rejects(uploadTransport('http://example.invalid', {
+		body: new Uint8Array(1), headers: {},
+	}, { httpRequest(url, options, callback) {
+		req.on('response', callback)
+		return req
+	} }), /before request body completion/)
+	assert.equal(destroyed, 2)
+})
+
+test('transport rejects close without headers instead of waiting for deadline', async () => {
+	const { EventEmitter } = await import('node:events')
+	const { uploadTransport } = await import('../src/upload-transport.js')
+	const req = new EventEmitter()
+	req.end = () => req.emit('close')
+	await assert.rejects(uploadTransport('http://example.invalid', {
+		body: new Uint8Array(1), headers: {},
+	}, { httpRequest: () => req }), /closed before response/)
 })
