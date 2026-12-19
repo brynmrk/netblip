@@ -89,3 +89,60 @@ for (const stage of ['download', 'upload']) {
 		transport.assertClean()
 	})
 }
+
+test('download waits for asynchronous warmup cancellation before measured dispatch', async () => {
+	const clock = createClock()
+	const dispatches = []
+	let releaseCleanup
+	const cleanup = new Promise(resolve => { releaseCleanup = resolve })
+	const result = measureAdaptiveDownload('https://example.invalid', {
+		durationMs: 250, warmupDurationMs: 100, maxDownloadBytes: 1000,
+	}, { ...clock, async fetch(url, options) {
+		dispatches.push(clock.now())
+		const first = dispatches.length === 1
+		let reads = 0
+		return { status: 200, headers: new Headers(), body: { getReader() {
+			return {
+				read() {
+					if (!first) return new Promise(resolve => clock.setTimeout(() => resolve({ value: new Uint8Array(1000), done: false }), 50))
+					if (!reads++) return Promise.resolve({ value: new Uint8Array(500), done: false })
+					return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true }))
+				},
+				cancel() { return first ? cleanup : Promise.resolve() },
+				releaseLock() {},
+			}
+		} } }
+	} })
+	result.catch(() => {})
+	await clock.advanceTo(150)
+	assert.deepEqual(dispatches, [0])
+	releaseCleanup()
+	await clock.flush()
+	await clock.advanceTo(200)
+	assert.equal(await result, 0.08)
+	assert.deepEqual(dispatches, [0, 150])
+	assert.equal(clock.pending(), 0)
+})
+
+test('upload waits for late warmup response disposal before measurement', async () => {
+	const clock = createClock()
+	const dispatches = []
+	let releaseCleanup
+	const cleanup = new Promise(resolve => { releaseCleanup = resolve })
+	const result = measureAdaptiveUpload('https://example.invalid', {
+		durationMs: 250, warmupDurationMs: 100, maxUploadBytes: 1000, maxUploadProbeBytes: 500,
+	}, { ...clock, fetch() {
+		dispatches.push(clock.now())
+		if (dispatches.length === 1) return new Promise(resolve => clock.setTimeout(() => resolve({ status: 200, body: { cancel() { return cleanup } } }), 120))
+		return new Promise(resolve => clock.setTimeout(() => resolve({ status: 200 }), 50))
+	} })
+	result.catch(() => {})
+	await clock.advanceTo(150)
+	assert.deepEqual(dispatches, [0])
+	releaseCleanup()
+	await clock.flush()
+	await clock.advanceTo(200)
+	assert.equal(await result, 0.08)
+	assert.deepEqual(dispatches, [0, 150])
+	assert.equal(clock.pending(), 0)
+})
