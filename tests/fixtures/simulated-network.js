@@ -80,6 +80,10 @@ export function createTransport(clock, scripts) {
 		if (script.method !== undefined) assert.equal(request.method, script.method)
 		await wait(script.headersMs ?? 0, options.signal, script.ignoreAbort)
 		if (script.error) throw script.error
+		if (script.bodyless) {
+			const status = script.status ?? 200
+			return { status, ok: status >= 200 && status < 300, headers: new Headers(script.headers), body: null }
+		}
 		let index = 0
 		let locked = false
 		let ended = false
