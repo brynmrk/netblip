@@ -38,11 +38,15 @@ try {
     '--max-upload-probe-bytes': 'maxUploadProbeBytes',
   })) {
     if (args.includes(flag)) {
+      if (args.filter(arg => arg === flag).length !== 1) throw new Error('Duplicate option: ' + flag);
       const raw = getFlag(flag);
-      adaptiveOverrides[key] = raw?.trim() ? Number(raw) : NaN;
+      adaptiveOverrides[key] = raw && /^\d+$/.test(raw) ? Number(raw) : NaN;
     }
   }
-  if (args.includes('--measurement-mode')) modeOverrides.measurementMode = getFlag('--measurement-mode');
+  if (args.includes('--measurement-mode')) {
+    if (args.filter(arg => arg === '--measurement-mode').length !== 1) throw new Error('Duplicate measurement mode');
+    modeOverrides.measurementMode = getFlag('--measurement-mode');
+  }
   if (args.includes('--adaptive')) {
     if (args.includes('--measurement-mode') && modeOverrides.measurementMode !== 'adaptive') throw new Error('Conflicting measurement modes');
     modeOverrides.measurementMode = 'adaptive';
@@ -51,6 +55,7 @@ try {
     ...modeOverrides, adaptive: adaptiveOverrides,
     ...(flags.provider ? { provider: flags.provider } : {}),
     ...(selectedStages ? { stages: selectedStages } : {}),
+    ...(flags.save || flags.watch ? { saveHistory: true } : {}),
   });
 } catch (err) {
   console.error(`\n  ❌ Invalid configuration: ${err.message}\n`);
@@ -94,6 +99,10 @@ if (flags.help) {
     See netblip.config.example.json for all options.
 
   Env vars:
+    NETBLIP_MEASUREMENT_MODE  fixed|adaptive
+    NETBLIP_ADAPTIVE_DURATION_MS, NETBLIP_ADAPTIVE_WARMUP_DURATION_MS
+    NETBLIP_ADAPTIVE_MAX_DOWNLOAD_BYTES, NETBLIP_ADAPTIVE_MAX_UPLOAD_BYTES
+    NETBLIP_ADAPTIVE_MAX_UPLOAD_PROBE_BYTES
     NETBLIP_PROVIDER         Provider name (cloudflare|fast)
     NETBLIP_SAVE_HISTORY=1   Always save results
     NETBLIP_HISTORY_FILE     Custom history file path
@@ -176,10 +185,9 @@ if (flags.watch) {
 
     try {
       const result = await speedtest({
+        ...cliConfig,
         onProgress: progress,
-        ...modeOverrides, adaptive: adaptiveOverrides,
         saveHistory: true,
-        ...(flags.provider ? { provider: flags.provider } : {}),
       });
 
       process.stdout.write('\r' + ' '.repeat(40) + '\r');
@@ -264,11 +272,8 @@ function progress({ stage }) {
 
 try {
   const result = await speedtest({
+    ...cliConfig,
     onProgress: progress,
-        ...modeOverrides, adaptive: adaptiveOverrides,
-    ...(flags.save ? { saveHistory: true } : {}),
-    ...(flags.provider ? { provider: flags.provider } : {}),
-    ...(selectedStages ? { stages: selectedStages } : {}),
   });
 
   process.stdout.write('\r' + ' '.repeat(40) + '\r');
