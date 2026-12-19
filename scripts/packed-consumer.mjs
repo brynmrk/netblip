@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { fileURLToPath } from 'node:url'
+
+const exec = promisify(execFile)
+const root = fileURLToPath(new URL('../', import.meta.url))
+const dir = await mkdtemp(join(tmpdir(), 'netblip-packed-'))
+const baseline = process.argv.includes('--published')
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NETBLIP_|NODE_OPTIONS$)/i.test(key)))
+Object.assign(env, { HOME: dir, USERPROFILE: dir })
+const npmCli = process.env.npm_execpath
+assert.ok(npmCli, 'Invoke through npm run test:packed')
+function npm(args, cwd = dir) {
+	return exec(process.execPath, [npmCli, ...args], { cwd, env, timeout: 90000 })
+}
+const sockets = new Set()
+const server = createServer((req, res) => {
+	if (req.url === '/latency') return res.end()
+	if (req.url === '/download') return res.end(Buffer.alloc(65536))
+	if (req.url === '/upload') {
+		req.resume()
+		return req.on('end', () => res.end('ok'))
+	}
+	res.writeHead(404).end()
+})
+server.on('connection', socket => {
+	sockets.add(socket)
+	socket.once('close', () => sockets.delete(socket))
+})
+try {
+	const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+	assert.equal(manifest.version, '0.2.3')
+	let target = 'netblip@0.2.3'
+	if (baseline) {
+		const { stdout } = await npm(['view', target, 'version', '--json', '--registry=https://registry.npmjs.org'])
+		assert.equal(JSON.parse(stdout), '0.2.3')
+	} else {
+		const { stdout } = await npm(['pack', '--json', '--ignore-scripts', '--pack-destination', dir], root)
+		const [pack] = JSON.parse(stdout)
+		assert.equal(pack.version, manifest.version)
+		const paths = pack.files.map(file => file.path)
+		for (const path of ['LICENSE', 'README.md', 'package.json', 'bin/cli.js', 'src/index.js', 'netblip.config.example.json']) assert.ok(paths.includes(path), path)
+		assert.ok(paths.every(path => !/^(tests|scripts|\.github|node_modules)\//.test(path)))
+		target = join(dir, pack.filename)
+	}
+	await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'isolated-consumer', private: true, type: 'module' }))
+	await npm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', ...(baseline ? ['--registry=https://registry.npmjs.org'] : ['--offline']), target])
+	const installed = join(dir, 'node_modules', 'netblip')
+	const pkg = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
+	assert.equal(pkg.version, '0.2.3')
+	assert.deepEqual(pkg.dependencies ?? {}, {})
+	assert.deepEqual(pkg.optionalDependencies ?? {}, {})
+	assert.deepEqual(pkg.peerDependencies ?? {}, {})
+	assert.deepEqual((await readdir(join(dir, 'node_modules'))).filter(name => !name.startsWith('.')), ['netblip'])
+	if (!baseline) assert.equal(await readFile(join(installed, 'LICENSE'), 'utf8'), await readFile(join(root, 'LICENSE'), 'utf8'))
+	const shim = join(dir, 'node_modules', '.bin', process.platform === 'win32' ? 'netblip.cmd' : 'netblip')
+	await readFile(shim)
+	const help = await exec(process.execPath, [join(installed, 'bin', 'cli.js'), '--help'], { cwd: dir, env, timeout: 10000 })
+	assert.match(help.stdout, /netblip/i)
+	server.listen(0, '127.0.0.1')
+	await once(server, 'listening')
+	const base = 'http://127.0.0.1:' + server.address().port
+	await writeFile(join(dir, 'consumer.mjs'), `
+		import assert from 'node:assert/strict'
+		import netblip, { speedtest, loadHistory, computeTrends } from 'netblip'
+		assert.equal(netblip.speedtest, speedtest)
+		assert.equal(netblip.loadHistory, loadHistory)
+		assert.equal(netblip.computeTrends, computeTrends)
+		const base = process.argv[2]
+		const options = { provider: 'cloudflare', latencyUrl: base + '/latency', downloadUrl: base + '/download', uploadUrl: base + '/upload', latencySamples: 1, uploadSizeMB: 0.03125 }
+		for (const mode of ${JSON.stringify(baseline ? ['fixed'] : ['fixed', 'adaptive'])}) {
+			const progress = []
+			const result = await speedtest({ ...options, onProgress: event => progress.push(event.stage), ...(mode === 'adaptive' ? { measurementMode: mode, adaptive: { durationMs: 3000, maxDownloadBytes: 32768, maxUploadBytes: 32768, maxUploadProbeBytes: 32768 } } : {}) })
+			assert.deepEqual(Object.keys(result).sort(), ['download', 'latency', 'provider', 'unit', 'upload'])
+			assert.equal(result.unit, 'Mbps')
+			assert.equal(result.provider, 'cloudflare')
+			assert.deepEqual(progress, ['latency', 'download', 'upload'])
+			for (const value of [result.download, result.upload, ...Object.values(result.latency)]) assert.ok(Number.isFinite(value) && value >= 0)
+			console.log(mode + ' installed API passed')
+		}
+	`)
+	const result = await exec(process.execPath, [join(dir, 'consumer.mjs'), base], { cwd: dir, env, timeout: 20000 })
+	console.log(result.stdout.trim())
+	console.log((baseline ? 'Published baseline' : 'Packed candidate') + ' passed on ' + process.platform + ' ' + process.version)
+} finally {
+	for (const socket of sockets) socket.destroy()
+	if (server.listening) await new Promise(resolve => server.close(resolve))
+	await rm(dir, { recursive: true, force: true })
+}
