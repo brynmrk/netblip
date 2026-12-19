@@ -254,7 +254,7 @@ if (flags.watch) {
   }
   console.log(`\n\n  👋 Watch mode stopped after ${runCount} run${runCount !== 1 ? 's' : ''}. History saved.\n`);
 
-}
+} else {
 
 // --- Run speed test ---
 const STAGES = {
@@ -302,4 +302,6 @@ try {
   process.stdout.write('\n');
   console.error(`  ❌ Error: ${err.message}`);
   process.exit(1);
+}
+
 }
