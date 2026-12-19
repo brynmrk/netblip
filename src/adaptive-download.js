@@ -21,11 +21,12 @@ export async function measureAdaptiveDownload(url, options = {}, dependencies = 
 		const initialBytes = bytes
 		const controller = new AbortController()
 		const planned = new Error('Measurement deadline')
-		const start = now()
+		const start = warmup || !warmupDurationMs ? stageStart : now()
 		const deadline = start + phaseDuration
 		let stoppedAt
 		let rejectPending
 		let inFlight
+		const cleanup = []
 		function race(operation, onLate = () => {}) {
 			inFlight = Promise.resolve(operation).then(() => {}, () => {})
 			return new Promise((resolve, reject) => {
@@ -61,7 +62,10 @@ export async function measureAdaptiveDownload(url, options = {}, dependencies = 
 			if (now() >= deadline) { terminate(planned); throw planned }
 		}
 		function dispose(body) {
-			try { Promise.resolve(body?.cancel()).catch(() => {}) } catch {}
+			try {
+				const task = Promise.resolve(body?.cancel()).catch(() => {})
+				if (warmup) cleanup.push(task)
+			} catch {}
 		}
 		function release(current) {
 			try { current.releaseLock() } catch {}
@@ -114,7 +118,8 @@ export async function measureAdaptiveDownload(url, options = {}, dependencies = 
 					if (!completed) dispose(current)
 					if (pendingRead) {
 						// A noncooperative read must not delay settlement. Release when it settles.
-						pendingRead.then(() => release(current), () => release(current))
+						const releaseTask = pendingRead.then(() => release(current), () => release(current))
+							if (warmup) cleanup.push(releaseTask)
 					} else release(current)
 				}
 			}
@@ -137,12 +142,13 @@ export async function measureAdaptiveDownload(url, options = {}, dependencies = 
 				function finish(error) {
 					clear(timer)
 					signal?.removeEventListener('abort', abort)
-					if (error) reject(error)
+					if (signal?.aborted) reject(new NetworkAbortError('download', signal.reason))
+					else if (error) reject(error)
 					else resolve()
 				}
 				signal?.addEventListener('abort', abort, { once: true })
 				if (signal?.aborted) abort()
-				inFlight.then(() => finish())
+				inFlight.then(() => Promise.all(cleanup)).then(() => finish())
 			})
 			if (signal?.aborted) throw new NetworkAbortError('download', signal.reason)
 			if (now() >= stageStart + timeoutMs) throw new NetworkTimeoutError('download', timeoutMs)
