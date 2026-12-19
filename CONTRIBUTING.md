@@ -59,7 +59,7 @@ Maintainers classify issues after reviewing scope and reproducibility. Preserve 
 
 Keep existing `dependencies` and `javascript` labels for dependency automation; retain `duplicate`, `invalid` and `wontfix` for dispositions. Do not create version labels.
 
-Use GitHub release milestones for explicitly scheduled product work, following [ROADMAP.md](./ROADMAP.md). The current published release is v0.2.3; the next target is v0.3.0; consult the roadmap for subsequent plans. Assign a release milestone only when scope is agreed, and close it after publication and verification, not merely after merging code. Repository governance is tracked separately in [#26](https://github.com/brynmrk/netblip/issues/26) and does not require an npm release milestone.
+Use GitHub release milestones for explicitly scheduled product work, following [ROADMAP.md](./ROADMAP.md). Consult the roadmap and npm registry for the published version and next target; release-preparation changes do not establish publication. Assign a release milestone only when scope is agreed, and close it after publication and verification, not merely after merging code. Repository governance is tracked separately in [#26](https://github.com/brynmrk/netblip/issues/26) and does not require an npm release milestone.
 
 Issue forms can apply a default type or area label; maintainers refine classifications during triage. Do not assign priority automatically based on a reporter's choice.
 

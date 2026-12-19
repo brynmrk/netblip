@@ -2,11 +2,11 @@
 
 > A lightweight Node.js CLI and library for measuring internet download speed, upload speed, and HTTP latency.
 
-**Roadmap & release milestones:** [ROADMAP.md](./ROADMAP.md) — current release **v0.2.3**, next milestone **v0.3.0: Measurement Engine Improvements**.
+**Roadmap & release milestones:** [ROADMAP.md](./ROADMAP.md) · [Changelog](./CHANGELOG.md) · [v0.3.0 release notes](./RELEASE_NOTES_v0.3.0.md).
 
-**Zero runtime dependencies.** The current main branch also has zero external development dependencies. No API key or account is required for the built-in measurement providers. NetBlip makes requests to those providers; they can observe normal request information such as your IP address. NetBlip does not include a separate analytics/telemetry service.
+**Zero runtime dependencies.** v0.3.0 also has zero external development dependencies. No API key or account is required for the built-in measurement providers. NetBlip makes requests to those providers; they can observe normal request information such as your IP address. NetBlip does not include a separate analytics/telemetry service.
 
-**Release distinction:** npm currently ships v0.2.3 (fixed measurements only). Adaptive mode and the native test/packed-consumer improvements described below are unreleased on main. Use a development checkout for adaptive examples; do not pass adaptive flags to the published CLI.
+**Version guide:** this README describes v0.3.0. The preceding v0.2.3 release supports fixed measurements only. Check [npm](https://www.npmjs.com/package/netblip) for published availability; before v0.3.0 is published, use a v0.3.0 development checkout (`node bin/cli.js`) or the packed release candidate for adaptive examples. Version-specific examples require v0.3.0 or later.
 
 ## Install
 
@@ -51,17 +51,19 @@ Sample output (illustrative, not a benchmark):
   🏓 Latency  : 12ms  (min 9ms / max 18ms / jitter 2ms)
 ```
 
-The **latency measurement is an HTTP request round-trip time**, not an ICMP ping. Results depend on the selected CDN, connection conditions, protocol overhead, and server behavior. Fixed mode (the default) uses one throughput request per stage. Unreleased adaptive mode uses sequential bounded probes, not parallel streams. Neither is a link-capacity benchmark.
+The **latency measurement is an HTTP request round-trip time**, not an ICMP ping. Results depend on the selected CDN, connection conditions, protocol overhead, and server behavior. Fixed mode (the default) uses one throughput request per stage. Adaptive mode uses sequential bounded probes, not parallel streams. Neither is a link-capacity benchmark.
 
-### Adaptive CLI (unreleased)
+### Adaptive CLI
+
+After v0.3.0 is published, run the exact version as shown below. From a development checkout before publication, replace `npx netblip@0.3.0` with `node bin/cli.js`.
 
 ```bash
-node bin/cli.js --adaptive --duration-ms 5000 --warmup-duration-ms 1000
-node bin/cli.js --adaptive --only download --max-download-bytes 1048576
-node bin/cli.js --measurement-mode fixed
+npx netblip@0.3.0 --adaptive --duration-ms 5000 --warmup-duration-ms 1000
+npx netblip@0.3.0 --adaptive --only download --max-download-bytes 1048576
+npx netblip@0.3.0 --measurement-mode fixed
 ```
 
-See [adaptive configuration](#adaptive-configuration-unreleased) for all limits.
+See [adaptive configuration](#adaptive-configuration) for all limits.
 
 ### Providers
 
@@ -105,8 +107,8 @@ Numbers are examples. `download` and `upload` are in Mbps; latency values are in
 | `latencySamples` | `5` | HTTP latency requests; integer 1–100 |
 | `stages` | `['latency', 'download', 'upload']` | Ordered, unique list of measurements to execute |
 | `uploadSizeMB` | `10` | Fixed-mode upload payload in MiB; 1 byte–100 MiB (still validated in adaptive mode) |
-| `measurementMode` (unreleased) | `fixed` | `fixed` or `adaptive` |
-| `adaptive` (unreleased) | See below | Per-field throughput settings |
+| `measurementMode` | `fixed` | `fixed` or `adaptive` |
+| `adaptive` | See below | Per-field throughput settings |
 | `providerTimeoutMs` | `15000` | Provider discovery deadline |
 | `latencyTimeoutMs` | `15000` | Deadline for the **entire** latency batch |
 | `downloadTimeoutMs` | `60000` | Download deadline including response body |
@@ -207,7 +209,7 @@ History is stored as JSON at `~/.netblip/history.json`, unless `historyFile` or 
 npx netblip --watch 60 --alert-below 10
 ```
 
-Watch mode runs the full test repeatedly, **always saves successful results**, and reports a rolling summary after a successful attempt numbered 5, 10, 15, and so on, provided at least five history entries exist. On main, SIGINT/SIGTERM cancel the active test or interval wait where the platform delivers those signals. Windows forced termination is not graceful cancellation. Watch intervals have a 10-second minimum.
+Watch mode runs the full test repeatedly, **always saves successful results**, and reports a rolling summary after a successful attempt numbered 5, 10, 15, and so on, provided at least five history entries exist. SIGINT/SIGTERM cancel the active test or interval wait where the platform delivers those signals. Windows forced termination is not graceful cancellation. Watch intervals have a 10-second minimum.
 
 **Bandwidth warning:** At a 60-second start-to-start interval (up to 1,440 runs/day), default fixed Cloudflare payload is approximately 25 MB down + 10 MiB up per run (~51.1 GB/day). Default adaptive budgets are 50 MiB download + 20 MiB attempted upload per run (70 MiB, ~98.4 GiB/day). Warmup shares these budgets. These are application payload estimates, not hard wire-traffic caps: buffering, protocol overhead, latency/discovery requests and failed transfers can add traffic. Runs do not overlap; slow runs reduce frequency. Use smaller budgets or longer intervals on metered connections.
 
@@ -228,9 +230,9 @@ GitHub Actions runs the native `node:test` suite on Ubuntu (Node.js 18, 22, 24) 
 
 [MIT License](./LICENSE).
 
-## Adaptive configuration (unreleased)
+## Adaptive configuration
 
-Fixed mode remains the default. From a development checkout, import `speedtest` from `./src/index.js` and call `speedtest({ measurementMode: 'adaptive', adaptive: { durationMs: 5000, warmupDurationMs: 1000 } })`. `--measurement-mode fixed` explicitly selects fixed mode.
+Fixed mode remains the default. With v0.3.0 installed, import `speedtest` from `netblip` (or `./src/index.js` in a development checkout) and call `speedtest({ measurementMode: 'adaptive', adaptive: { durationMs: 5000, warmupDurationMs: 1000 } })`. `--measurement-mode fixed` explicitly selects fixed mode.
 
 Configuration precedence is defaults, JSON file, environment, runtime/CLI; adaptive fields merge individually. Set `NETBLIP_MEASUREMENT_MODE` to fixed or adaptive. Adaptive options:
 
@@ -242,6 +244,6 @@ Configuration precedence is defaults, JSON file, environment, runtime/CLI; adapt
 | maxUploadBytes | --max-upload-bytes | MAX_UPLOAD_BYTES | 20971520 | 1–104857600 |
 | maxUploadProbeBytes | --max-upload-probe-bytes | MAX_UPLOAD_PROBE_BYTES | 8388608 | 1–8388608 |
 
-All values are integers. Duration plus warmup must be strictly below each selected throughput stage timeout. `uploadSizeMB` affects only fixed measurement. Unknown adaptive keys are rejected; adaptive settings are validated even in fixed mode. Adaptive endpoint overrides must be HTTP(S) URLs without embedded username/password. Warmup shares byte and request limits (128 per stage) and timeout but contributes neither bytes nor elapsed time to the measured result. Each stage stops at its duration, byte budget or 128-request limit, whichever comes first. Mbps is aggregate measured bytes × 8 / measured elapsed seconds / 1,000,000, rounded once; elapsed time includes measured-phase probe preparation, request/response time and gaps (including between-probe cleanup), but excludes warmup and cleanup after the measured stop where a stop time has been recorded. No outlier removal. A stage with no positive measured sample rejects with NETBLIP_NO_SAMPLE. Adaptive download requires HTTP 200, a readable identity-encoded body and no Content-Range; it counts consumed bytes, not wire traffic. Adaptive upload uses native HTTP(S), requires HTTP 2xx acknowledgement after local request completion and reserves attempted bytes before dispatch. Upload counts HTTP-acknowledged payload after local request completion, not guaranteed remote receipt. These are application goodput estimates, not link capacity. Cloudflare download sizes are bounded; Fast signed URLs and custom URLs are preserved. Fast upload uses Cloudflare unless overridden. Unexpected HTTP/protocol/transport failures reject the stage; no mid-stage provider switching or application retries. Live provider compatibility remains a release gate ([#66](https://github.com/brynmrk/netblip/issues/66)).
+All values are integers. Duration plus warmup must be strictly below each selected throughput stage timeout. `uploadSizeMB` affects only fixed measurement. Unknown adaptive keys are rejected; adaptive settings are validated even in fixed mode. Adaptive endpoint overrides must be HTTP(S) URLs without embedded username/password. Warmup shares byte and request limits (128 per stage) and timeout but contributes neither bytes nor elapsed time to the measured result. Each stage stops at its duration, byte budget or 128-request limit, whichever comes first. Mbps is aggregate measured bytes × 8 / measured elapsed seconds / 1,000,000, rounded once; elapsed time includes measured-phase probe preparation, request/response time and gaps (including between-probe cleanup), but excludes warmup and cleanup after the measured stop where a stop time has been recorded. No outlier removal. A stage with no positive measured sample rejects with NETBLIP_NO_SAMPLE. Adaptive download requires HTTP 200, a readable identity-encoded body and no Content-Range; it counts consumed bytes, not wire traffic. Adaptive upload uses native HTTP(S), requires HTTP 2xx acknowledgement after local request completion and reserves attempted bytes before dispatch. Upload counts HTTP-acknowledged payload after local request completion, not guaranteed remote receipt. These are application goodput estimates, not link capacity. Cloudflare download sizes are bounded; Fast signed URLs and custom URLs are preserved. Fast upload uses Cloudflare unless overridden. Unexpected HTTP/protocol/transport failures reject the stage; no mid-stage provider switching or application retries. Live provider compatibility was validated on Node.js 18 and 24 on GitHub-hosted and residential ARM64 Linux networks ([#66](https://github.com/brynmrk/netblip/issues/66)); earlier Fast discovery timeouts were not reproduced under the default deadline, and their root cause remains unconfirmed.
 
 Saved adaptive entries contain methodology version, effective settings, actual provider and endpoint categories, never endpoint URLs or tokens. Fast discovery separately caches an accepted API token locally in `~/.netblip/fast-token-cache.json` (24-hour freshness window; stale fallback is possible). Avoid sharing config files, cache files or unsanitized diagnostic output containing endpoint credentials or signed URLs. Returned results are unchanged. Trends and watch summaries use the latest methodology cohort; legacy entries are fixed and retain their historical grouping (not necessarily comparable across providers). Adaptive cohorts match actual provider, methodology version, effective duration/warmup/byte/probe settings, latency samples and endpoint categories. Watch selects the cohort before taking up to five latest entries. Unknown or invalid adaptive metadata is isolated to the latest entry. CLI reports excluded counts when adaptive history exists. Custom adaptive endpoints are not comparable across runs and use only the latest entry. Existing history needs no migration.
