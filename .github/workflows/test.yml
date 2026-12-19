@@ -55,31 +55,6 @@ jobs:
       - name: Windows process and CLI smoke tests
         run: node scripts/windows-smoke.cjs
 
-  regenerate-lockfile:
-    name: Temporary dependency lockfile regeneration
-    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/54-remaining-audit-findings' && github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Update semver within existing constraints
-        run: npm update semver --package-lock-only --ignore-scripts --registry=https://registry.npmjs.org
-      - name: Show lockfile diff
-        if: ${{ !cancelled() }}
-        run: git diff -- package-lock.json
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: targeted-semver-lockfile
-          path: package-lock.json
-          if-no-files-found: error
-          retention-days: 1
-
   audit:
     name: npm security audit
     runs-on: ubuntu-latest
