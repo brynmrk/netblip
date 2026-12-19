@@ -1,0 +1,13 @@
+# Internal quality statistics (#83)
+
+This module is pure and internal. It neither calls the network nor changes the existing public result. #84 integrates it with the public opt-in API; #85 implements history compatibility. The normative contract remains CONNECTION_QUALITY_CONTRACT.md, sections 3, 7 and 9.
+
+- idleQualityObservations converts the successful raw samples and terminal outcomes from collectQualityIdle to the same attempted/successful/failed/discarded/sample record used by measured download and upload. It does not repeat measurement, modify legacy latency, or change the collector's all-failed rejection.
+- qualityEndpointCategories uses the resolved actual provider and explicit overrides, including Cloudflare upload for Fast. A custom endpoint is always labeled custom; category identity is not route identity.
+- buildQualityResult consumes selected stages in supplied order and per-stage records with observations, exact effective probeUrl/probeMethod, and loadEndpoint for load stages. Input phase records belong to one invocation. Output includes only selected summaries and sanitized metadata. No URL, raw samples, errors or additional exports from the package entry point.
+
+Counts must satisfy attempted = successful + failed + discarded; successful equals sample count. Internal invalid observations (nonfinite, negative, sparse, inconsistent counts or outside the 100 idle / 64 loaded limits) reject with a fixed sanitized error rather than producing misleading statistics. Unsupported phases have no surviving successes. A phase with 3+ successes is ok, an all-failed nonempty phase failed, an unsupported phase unsupported, and the remainder insufficient. All six metrics are null unless ok. A failed idle collection still rejects the run.
+
+Compute arithmetic mean, min/max, nearest-rank p50/p95 and mean absolute deviation from the unrounded mean using finite nonnegative samples. Sort a copy, not the input. Rounding uses Math.round(value * 100) / 100 at the reporting boundary (ECMAScript ties toward positive infinity) and normalizes negative zero. Compute the signed loaded-minus-idle mean before rounding either mean. Tail estimates are coarse with small samples; p95 may equal maximum. No packet-loss estimate, subjective grade or claim of universal bufferbloat or link saturation.
+
+Delta status priority is no-idle, idle-after-load, insufficient-idle, insufficient-loaded, incomparable, ok. Compare the original probe URL string and method, never normalized URL strings or provider categories; missing/invalid identity prevents a delta. Cross-provider or custom load can still have a same-run valid delta on the same observer path, with explicit pathRelation. No cross-run baseline or hidden idle measurement.
