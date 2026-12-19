@@ -91,7 +91,7 @@ export async function measureAdaptiveUpload(url, options = {}, dependencies = {}
 				let operation
 				try {
 					operation = transport(url, {
-						method: 'POST', body: payload, cache: 'no-store', redirect: 'error',
+						method: 'POST', body: payload, cache: 'no-store', redirect: 'error', awaitClose: warmup,
 						headers: { 'Content-Type': 'application/octet-stream' }, signal: controller.signal,
 					})
 				} finally { payload = undefined }
@@ -113,6 +113,7 @@ export async function measureAdaptiveUpload(url, options = {}, dependencies = {}
 					const estimate = elapsed > 0 ? Math.floor(size * 500 / elapsed) : size * 2
 					size = Math.max(1, Math.min(size * 2, Math.max(Math.ceil(size / 2), estimate), cap, maxUploadBytes - attempted))
 				} finally { dispose(response) }
+				if (warmup) await race(Promise.all(cleanup.splice(0)))
 			}
 		} catch (error) {
 			if (signal?.aborted) throw new NetworkAbortError('upload', signal.reason)
