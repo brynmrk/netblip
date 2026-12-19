@@ -1,0 +1,50 @@
+name: PR title validation
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+jobs:
+  pr-title:
+    name: Conventional PR title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate title and exercise validator
+        shell: bash
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          LC_ALL: C
+        run: |
+          set -euo pipefail
+
+          pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-zA-Z0-9][a-zA-Z0-9._/-]*\))?!?: [^[:space:][:cntrl:]][^[:cntrl:]]*$'
+
+          valid_title() {
+            [[ "$1" =~ $pattern ]]
+          }
+
+          for title in 'fix: handle timeout' 'feat(api): add samples' 'feat!: change defaults' 'refactor(cli)!: change flags' 'build(deps): update dependency' 'docs: update README'; do
+            if ! valid_title "$title"; then
+              echo 'Validator self-test failed: expected valid title.'
+              exit 1
+            fi
+          done
+
+          for title in 'Fix: handle timeout' 'update README' 'unknown: change' 'fix(): change' 'fix:change' 'fix:  change' 'fix: ' 'fix(scope: change' 'fix: $(exit 1)'$'\n''extra'; do
+            if valid_title "$title"; then
+              echo 'Validator self-test failed: expected invalid title.'
+              exit 1
+            fi
+          done
+
+          if ! valid_title "$PR_TITLE"; then
+            echo '::error::Use a Conventional Commit title: type(scope)!: description (scope and ! optional). See CONTRIBUTING.md.'
+            exit 1
+          fi
+
+          echo 'Conventional PR title is valid.'
