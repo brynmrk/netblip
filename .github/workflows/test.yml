@@ -32,15 +32,42 @@ jobs:
       - name: Run tests
         run: npm test
 
+  package:
+    name: npm package validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Pack and verify license
+        shell: bash
+        run: |
+          set -euo pipefail
+          package_dir="$(mktemp -d)"
+          trap 'rm -rf "$package_dir"' EXIT
+          npm pack --ignore-scripts --pack-destination "$package_dir"
+          shopt -s nullglob
+          archives=("$package_dir"/*.tgz)
+          test "${#archives[@]}" -eq 1
+          tar -tzf "${archives[0]}" > "$package_dir/contents.txt"
+          grep -Fx 'package/LICENSE' "$package_dir/contents.txt"
+          tar -xOzf "${archives[0]}" package/LICENSE > "$package_dir/LICENSE"
+          cmp LICENSE "$package_dir/LICENSE"
+
   required-tests:
     name: Node.js tests
-    needs: test
+    needs: [test, package]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require successful test matrix
+      - name: Require successful tests and packaging
         env:
           TEST_RESULT: ${{ needs.test.result }}
-        run: test "$TEST_RESULT" = success
+          PACKAGE_RESULT: ${{ needs.package.result }}
+        run: test "$TEST_RESULT" = success && test "$PACKAGE_RESULT" = success
