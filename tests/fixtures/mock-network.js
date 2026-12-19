@@ -125,7 +125,11 @@ global.fetch = async (url, options = {}) => {
     uploadCount++;
     const stopAfter = Number(process.env.NETBLIP_TEST_STOP_AFTER_UPLOADS);
     if (stopAfter > 0 && uploadCount >= stopAfter) {
-      setImmediate(() => process.kill(process.pid, 'SIGINT'));
+      // Windows process.kill terminates rather than delivering a catchable SIGINT.
+      setImmediate(() => {
+        if (process.platform === 'win32') process.emit('SIGINT');
+        else process.kill(process.pid, 'SIGINT');
+      });
     }
     return { ok: true, status: 200 };
   }
