@@ -25,7 +25,16 @@ let stalledStarted
 const server = createServer((req, res) => {
 	if (req.url === '/stall') {
 		stalledSocket = req.socket
-		stalledClosed = once(req.socket, 'close')
+		// Forced process termination can reset TCP on Windows. Observe close,
+		// not events.once's implicit rejection on the expected socket error.
+		stalledClosed = new Promise((resolve, reject) => {
+			req.socket.once('close', resolve)
+			req.socket.on('error', error => {
+				if (error.code !== 'ECONNRESET') reject(error)
+			})
+		})
+		// Attach immediately; the assertion awaits this after the CLI deadline.
+		stalledClosed.catch(() => {})
 		stalledStarted?.()
 		return
 	}
