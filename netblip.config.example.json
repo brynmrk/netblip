@@ -1,4 +1,12 @@
 {
+  "measurementMode": "fixed",
+  "adaptive": {
+    "durationMs": 5000,
+    "warmupDurationMs": 0,
+    "maxDownloadBytes": 52428800,
+    "maxUploadBytes": 20971520,
+    "maxUploadProbeBytes": 8388608
+  },
   "provider":       "cloudflare",
   "latencySamples": 5,
   "uploadSizeMB":   10,
