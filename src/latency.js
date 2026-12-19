@@ -11,34 +11,7 @@
 
 import { withNetworkTimeout } from './network.js';
 
-import { consumeOneByteRange } from './range.js';
-
-const RANGE_PROBE_HOSTS = ['nflxvideo.net'];
-
-function needsRangeProbe(url) {
-  try {
-    const host = new URL(url).hostname;
-    return RANGE_PROBE_HOSTS.some(h => host === h || host.endsWith(`.${h}`));
-  } catch {
-    return false;
-  }
-}
-
-async function probe(url, useRange, signal) {
-  if (useRange) {
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: { Range: 'bytes=0-0' },
-      cache: 'no-store',
-      signal,
-    });
-    if (!res.ok) throw new Error(`Latency probe failed: ${res.status}`);
-    await consumeOneByteRange(res, signal);
-  } else {
-    const res = await fetch(url, { method: 'HEAD', cache: 'no-store', signal });
-    if (!res.ok) throw new Error(`Latency probe failed: ${res.status}`);
-  }
-}
+import { latencyProbeMethod, legacyLatencyProbe, legacyLatencySummary } from './latency-probe.js';
 
 /**
  * Measure latency to a URL.
@@ -49,13 +22,13 @@ async function probe(url, useRange, signal) {
  */
 export async function measureLatency(url, samples = 5, options = {}) {
   return withNetworkTimeout('latency', async (signal) => {
-    const useRange = needsRangeProbe(url);
+    const method = latencyProbeMethod(url);
     const times = [];
 
     for (let i = 0; i < samples; i++) {
       const start = performance.now();
       try {
-        await probe(url, useRange, signal);
+        await legacyLatencyProbe(url, method, signal);
         signal.throwIfAborted();
         times.push(performance.now() - start);
       } catch (err) {
@@ -64,18 +37,6 @@ export async function measureLatency(url, samples = 5, options = {}) {
       }
     }
 
-    if (times.length === 0) throw new Error('All latency probes failed');
-
-    const avg = times.reduce((a, b) => a + b, 0) / times.length;
-    const min = Math.min(...times);
-    const max = Math.max(...times);
-    const jitter = times.reduce((a, b) => a + Math.abs(b - avg), 0) / times.length;
-
-    return {
-      avg: Math.round(avg),
-      min: Math.round(min),
-      max: Math.round(max),
-      jitter: Math.round(jitter),
-    };
+    return legacyLatencySummary(times);
   }, { timeoutMs: options.timeoutMs ?? 15_000, signal: options.signal });
 }
