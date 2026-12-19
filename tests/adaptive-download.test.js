@@ -108,3 +108,96 @@ test('invalid limits reject before dispatch', async () => {
 	assert.equal(transport.requests.length, 0)
 	transport.assertClean()
 })
+
+test('delayed deadline callback cannot mask expired hard timeout', async () => {
+	let time = 0
+	const timers = new Map()
+	const result = measureAdaptiveDownload('https://example.invalid', { durationMs: 250, timeoutMs: 300 }, {
+		now: () => time,
+		fetch: () => new Promise(() => {}),
+		setTimeout(callback, delay) { timers.set(delay, callback); return delay },
+		clearTimeout(id) { timers.delete(id) },
+	})
+	const rejected = assert.rejects(result, { code: 'NETBLIP_TIMEOUT', stage: 'download' })
+	time = 301
+	timers.get(250)()
+	await rejected
+	assert.equal(timers.size, 0)
+})
+
+test('external abort observed during planned cancellation wins', async () => {
+	const controller = new AbortController()
+	const clock = createClock()
+	const result = measureAdaptiveDownload('https://example.invalid', { durationMs: 250, signal: controller.signal }, {
+		...clock,
+		fetch(url, options) {
+			options.signal.addEventListener('abort', () => controller.abort(), { once: true })
+			return new Promise(() => {})
+		},
+	})
+	const rejected = assert.rejects(result, { code: 'NETBLIP_ABORTED' })
+	await clock.advanceTo(250)
+	await rejected
+	assert.equal(clock.pending(), 0)
+})
+
+test('byte budget terminal timestamp excludes synchronous cleanup', async () => {
+	let time = 0
+	let released = false
+	const result = await measureAdaptiveDownload('https://example.invalid', { maxDownloadBytes: 1000 }, {
+		now: () => time,
+		fetch: async () => ({
+			status: 200, headers: new Headers(),
+			body: { getReader: () => ({
+				async read() { time = 10; return { value: new Uint8Array(1000), done: false } },
+				cancel() { time = 100 },
+				releaseLock() { released = true },
+			}) },
+		}),
+	})
+	assert.equal(result, 0.8)
+	assert.equal(released, true)
+})
+
+test('HTTP 200 with partial response metadata is rejected', async () => {
+	const { clock, transport, result } = setup([{ headers: { 'content-range': 'bytes 0-9/100' } }])
+	const rejected = assert.rejects(result, /Invalid adaptive download response/)
+	await clock.advanceTo(0)
+	await rejected
+	transport.assertClean()
+})
+
+test('chunk arriving exactly at deadline is not counted', async () => {
+	const { clock, transport, result } = setup([{ chunks: [{ bytes: 1000, delayMs: 250 }] }])
+	const rejected = assert.rejects(result, { code: 'NETBLIP_NO_SAMPLE' })
+	await clock.advanceTo(250)
+	await rejected
+	transport.assertClean()
+})
+
+test('late uncooperative read cannot mutate result and releases lock on settlement', async () => {
+	const clock = createClock()
+	let released = false
+	let cancelled = false
+	let reads = 0
+	const result = measureAdaptiveDownload('https://example.invalid', { durationMs: 250 }, {
+		...clock,
+		fetch: async () => ({
+			status: 200, headers: new Headers(),
+			body: { getReader: () => ({
+				read() {
+					return new Promise(resolve => clock.setTimeout(() => resolve({ done: false, value: new Uint8Array(1000) }), ++reads === 1 ? 50 : 250))
+				},
+				cancel() { cancelled = true },
+				releaseLock() { released = true },
+			}) },
+		}),
+	})
+	await clock.advanceTo(250)
+	assert.equal(await result, 0.03)
+	assert.equal(cancelled, true)
+	assert.equal(released, false)
+	await clock.advanceTo(300)
+	assert.equal(released, true)
+	assert.equal(clock.pending(), 0)
+})
