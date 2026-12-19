@@ -38,7 +38,7 @@ async function run(name, operation) {
 	observed = []
 	try {
 		const result = await operation()
-		console.log(JSON.stringify({ name, ok: true, elapsedMs: Math.round(performance.now() - start), result, downloadResponses: observed }))
+		console.log(JSON.stringify({ name, ok: !result?.inconclusive, elapsedMs: Math.round(performance.now() - start), result, downloadResponses: observed }))
 	} catch (error) {
 		failed = true
 		console.log(JSON.stringify({ name, ok: false, elapsedMs: Math.round(performance.now() - start), code: ['NETBLIP_NO_SAMPLE', 'NETBLIP_ABORTED', 'NETBLIP_TIMEOUT', 'ERR_ASSERTION'].includes(error.code) ? error.code : null, stage: ['download', 'upload', 'provider', 'latency'].includes(error.stage) ? error.stage : null, downloadResponses: observed }))
@@ -106,21 +106,37 @@ try {
 	})
 	await run('forced-fast-fallback', async () => {
 		const liveFetch = globalThis.fetch
-		globalThis.fetch = (url, options) => new URL(url).hostname === 'api.fast.com' ? Promise.resolve(new Response('', { status: 503 })) : liveFetch(url, options)
+		let injected = 0
+		globalThis.fetch = (url, options) => {
+			if (new URL(url).hostname !== 'api.fast.com') return liveFetch(url, options)
+			injected++
+			return Promise.resolve(new Response('', { status: 503 }))
+		}
 		try {
 			const result = await speedtest({ ...base, provider: 'fast', stages: ['download'] })
 			assert.equal(result.provider, 'cloudflare')
-			assert.ok(result.download > 0)
+			assert.equal(injected, 1)
+			assert.ok(result.download > 0 && observed.length && observed.every(r => r.status === 200 && r.identity))
 			return result
 		} finally { globalThis.fetch = liveFetch }
 	})
 	await run('cancellation', async () => {
 		const controller = new AbortController()
-		const timer = setTimeout(() => controller.abort(), 20)
+		const liveFetch = globalThis.fetch
+		let dispatched = false
+		globalThis.fetch = (url, options) => {
+			const pending = liveFetch(url, options)
+			if (options?.redirect === 'error') {
+				dispatched = true
+				controller.abort()
+			}
+			return pending
+		}
 		try {
 			await assert.rejects(speedtest({ ...base, stages: ['download'], signal: controller.signal }), { code: 'NETBLIP_ABORTED' })
-			return { aborted: true }
-		} finally { clearTimeout(timer) }
+			assert.ok(dispatched)
+			return { aborted: true, dispatched }
+		} finally { globalThis.fetch = liveFetch }
 	})
 } finally {
 	globalThis.fetch = original
