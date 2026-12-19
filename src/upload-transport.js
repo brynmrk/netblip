@@ -10,6 +10,13 @@ export function uploadTransport(url, options, dependencies = {}) {
 		if (!request) throw new Error('Unsupported upload protocol')
 		let finished = false
 		let settled = false
+		let closed = false
+		let resolveClosed
+		const closure = new Promise(resolve => { resolveClosed = resolve })
+		function fail(error) {
+			if (options.awaitClose && !closed) closure.then(() => reject(error))
+			else reject(error)
+		}
 		const req = request(target, {
 			method: 'POST',
 			agent: false,
@@ -21,14 +28,16 @@ export function uploadTransport(url, options, dependencies = {}) {
 				response.destroy()
 				req.destroy()
 				settled = true
-				reject(new Error('Upload response arrived before request body completion'))
+				fail(new Error('Upload response arrived before request body completion'))
 				return
 			}
 			settled = true
-			resolve({ status: response.statusCode, body: { cancel() { response.destroy(); req.destroy() } } })
+			resolve({ status: response.statusCode, body: { cancel() { response.destroy(); req.destroy(); return options.awaitClose ? closure : undefined } } })
 		})
-		req.on('error', error => { settled = true; req.destroy(); reject(error) })
+		req.on('error', error => { settled = true; req.destroy(); fail(error) })
 		req.once('close', () => {
+			closed = true
+			resolveClosed()
 			if (!settled) { settled = true; reject(new Error('Upload request closed before response')) }
 		})
 		req.once('finish', () => { finished = true })
