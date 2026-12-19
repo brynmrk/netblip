@@ -24,20 +24,20 @@ export function createClock() {
 		assert.ok(!advancing, 'concurrent clock advancement')
 		advancing = true
 		try {
-		await flush()
-		let iterations = 0
-		while (true) {
-			const next = [...timers].sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0]
-			if (!next || next[1].at > target) break
-			assert.ok(++iterations <= 10000, 'virtual timer runaway')
-			const [id, timer] = next
-			now = timer.at
-			timers.delete(id)
-			timer.callback()
 			await flush()
-		}
-		now = target
-		await flush()
+			let iterations = 0
+			while (true) {
+				const next = [...timers].sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0]
+				if (!next || next[1].at > target) break
+				assert.ok(++iterations <= 10000, 'virtual timer runaway')
+				const [id, timer] = next
+				now = timer.at
+				timers.delete(id)
+				timer.callback()
+				await flush()
+			}
+			now = target
+			await flush()
 		} finally { advancing = false }
 	}
 	return { now: () => now, setTimeout, clearTimeout, advanceTo, flush, pending: () => timers.size }
