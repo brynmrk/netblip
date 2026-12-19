@@ -57,12 +57,16 @@ export function selectHistoryCohort(entries) {
   if (!metadata || metadata.mode === 'fixed') return entries.filter(e => !e.methodology || e.methodology.mode === 'fixed');
   if (metadata.mode !== 'adaptive' || metadata.version !== 1 || !metadata.endpoints || Object.values(metadata.endpoints).includes('custom')) return [latest];
   function key(m) {
-    if (!m || m.mode !== 'adaptive' || m.version !== 1 || !m.endpoints) return null;
+    if (!m || m.mode !== 'adaptive' || m.version !== 1 || !m.endpoints ||
+      !['cloudflare', 'fast'].includes(m.provider) ||
+      !['latency', 'download', 'upload'].every(stage => ['cloudflare', 'fast'].includes(m.endpoints[stage])) ||
+      !['durationMs', 'warmupDurationMs', 'maxDownloadBytes', 'maxUploadBytes', 'maxUploadProbeBytes', 'latencySamples'].every(k => Number.isSafeInteger(m[k]))) return null;
     return JSON.stringify([m.mode, m.version, m.provider, m.durationMs, m.warmupDurationMs,
       m.maxDownloadBytes, m.maxUploadBytes, m.maxUploadProbeBytes, m.latencySamples,
       m.endpoints.latency, m.endpoints.download, m.endpoints.upload]);
   }
-  return entries.filter(e => key(e.methodology) === key(metadata));
+  const latestKey = key(metadata);
+  return latestKey === null ? [latest] : entries.filter(e => key(e.methodology) === latestKey);
 }
 
 export function computeTrends(entries) {
