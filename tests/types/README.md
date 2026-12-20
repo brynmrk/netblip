@@ -40,3 +40,7 @@ Tooling pins: TypeScript 5.9.3 and 7.1.2; @types/node 18.19.130 with undici-type
 ## Documentation checks (#109)
 
 The typed matrix extracts five marked Markdown fences directly from README.md, docs/TYPESCRIPT_USAGE.md and docs/CONNECTION_QUALITY.md into each installed candidate consumer, plus a generated `satisfies NetblipConfig` fixture for the actual installed example JSON. It validates exact JSON/default parity via the installed runtime validator in an isolated subprocess (no network), then compiles all six sources under each pinned compiler, OS, Node typing pin and resolution mode: 24 documentation check groups and 4 example JSON validator checks per full workflow. Compile-only examples are not executed. Missing/duplicate named fences fail; no source aliases or compiler configuration changes. Existing bare/signal/emit/smoke/fault-injection checks remain separate and unchanged.
+
+## Release candidate identity (#110)
+
+The candidate archive and all three isolated consumers must match the checkout manifest name/version and both root lock version fields. The candidate is not pinned to the published version: a separately approved stable version bump must pass without moving the independent published v0.4.0 runtime smoke baseline. Current CI still tests 0.4.0; the future version is not simulated or published by this audit.
