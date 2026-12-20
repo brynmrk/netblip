@@ -2,7 +2,7 @@
 
 Latest verified release: v0.3.0. This checklist records the completed v0.3.0 release; reset the checklist and obtain fresh maintainer approval for each subsequent release. Check npm for current availability.
 
-For the unpublished v0.4.0 connection-quality candidate, use the separate [release-readiness evidence and unchecked future-release checklist](./docs/QUALITY_RELEASE_READINESS.md). Historical checked boxes below do not authorize or satisfy the next release.
+For the unpublished v0.4.0 connection-quality candidate, use the separate [release-readiness evidence and separate release checklist](./docs/QUALITY_RELEASE_READINESS.md). The [v0.4.0 candidate notes](./RELEASE_NOTES_v0.4.0.md) are not a publication announcement. Historical checked boxes below do not authorize or satisfy the next release.
 
 ## Before release approval
 
