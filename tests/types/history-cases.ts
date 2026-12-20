@@ -36,7 +36,8 @@ type HistoryContractAssertions = [
 	Expect<Equal<typeof netblip.speedtest, typeof speedtest>>,
 	Expect<Equal<typeof netblip.loadHistory, typeof loadHistory>>,
 	Expect<Equal<typeof netblip.computeTrends, typeof computeTrends>>,
-	Expect<Equal<Parameters<typeof loadHistory>, [path?: string | null]>>,
+	// Check the optional parameter's value type and allowed arity, not the compiler's tuple representation.
+	Expect<Equal<[Parameters<typeof loadHistory>[0], Parameters<typeof loadHistory>['length']], [string | null | undefined, 0 | 1]>>,
 	Expect<Equal<ReturnType<typeof loadHistory>, Array<unknown>>>,
 	Expect<Equal<IsAny<ReturnType<typeof loadHistory>[number]>, false>>,
 	Expect<Equal<Parameters<typeof computeTrends>, [entries: ReadonlyArray<HistoryEntry>]>>,

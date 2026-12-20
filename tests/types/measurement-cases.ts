@@ -29,7 +29,8 @@ type ContractAssertions = [
 	Expect<Equal<PathRelation, 'same-provider' | 'different-provider' | 'custom-or-unknown'>>,
 	Expect<Equal<QualityStatus, 'ok' | 'insufficient' | 'failed' | 'unsupported'>>,
 	Expect<Equal<DeltaStatus, 'ok' | 'no-idle' | 'idle-after-load' | 'insufficient-idle' | 'insufficient-loaded' | 'incomparable'>>,
-	Expect<Equal<Parameters<typeof speedtest>, [options?: SpeedtestOptions]>>,
+	// Check the optional parameter's value type and allowed arity, not the compiler's tuple representation.
+	Expect<Equal<[Parameters<typeof speedtest>[0], Parameters<typeof speedtest>['length']], [SpeedtestOptions | undefined, 0 | 1]>>,
 	Expect<Equal<ReturnType<typeof speedtest>, Promise<SpeedtestResult>>>,
 	Expect<Equal<SpeedtestResult['download'], number | undefined>>,
 	Expect<Equal<SpeedtestResult['upload'], number | undefined>>,
