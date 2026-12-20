@@ -1,6 +1,6 @@
-# Typed library usage (unreleased v0.5.0 candidate)
+# Typed library usage (v0.5.0)
 
-**Release boundary:** npm `netblip@0.4.0` is the published JavaScript ESM package and does not ship declarations. The candidate on main implements the accepted [TypeScript contract](./TYPESCRIPT_CONTRACT.md), but still has manifest version 0.4.0 pending separate release approval. Do not assume the public npm tag contains the types. Runtime behavior, CLI, methodology and zero runtime dependencies remain unchanged.
+**Release boundary:** npm `netblip@0.4.0` is the published JavaScript ESM package and does not ship declarations. The versioned v0.5.0 release candidate implements the accepted [TypeScript contract](./TYPESCRIPT_CONTRACT.md). Until publication and independent verification, use the local tarball; after verification, install the exact registry version with `npm install netblip@0.5.0`. Do not assume the public npm latest tag contains the types. Runtime behavior, CLI, methodology and zero runtime dependencies remain unchanged.
 
 ## Install the local candidate
 
@@ -10,15 +10,15 @@ From a checkout of the candidate, create an archive without install/build script
 npm pack --ignore-scripts
 ```
 
-Copy the resulting `netblip-0.4.0.tgz` into a separate consumer directory. For example, in that directory:
+Copy the resulting `netblip-0.5.0.tgz` into a separate consumer directory. For example, in that directory:
 
 ```sh
 npm init -y
 npm pkg set type=module
-npm install --ignore-scripts --save-exact ./netblip-0.4.0.tgz
+npm install --ignore-scripts --save-exact ./netblip-0.5.0.tgz
 ```
 
-Do not replace the local tarball with the registry version: they have the same version number but different declaration metadata. For development inside the checkout, `npm run check --prefix tests/types` after `npm ci --prefix tests/types --ignore-scripts` checks the source fixture only; it is not installed-package evidence.
+Before v0.5.0 publication, do not substitute published v0.4.0 for the local candidate: it lacks the declarations. After publication, verify the exact registry artifact and provenance before replacing the candidate with the published version. For development inside the checkout, `npm run check --prefix tests/types` after `npm ci --prefix tests/types --ignore-scripts` checks the source fixture only; it is not installed-package evidence.
 
 ## Compiler and runtime support
 
@@ -60,7 +60,7 @@ Declarations themselves need neither Node nor DOM ambient types (`types: []` als
 
 ## Fixed and adaptive measurements
 
-See the [README fixed example](../README.md#typescript-unreleased-v050-candidate) for typed named/default imports and partial results. Adaptive measurements use bounded duration and byte budgets. To explicitly disable quality even if inherited:
+See the [README fixed example](../README.md#typescript-v050) for typed named/default imports and partial results. Adaptive measurements use bounded duration and byte budgets. To explicitly disable quality even if inherited:
 
 <!-- typed-example: adaptive -->
 ```ts
@@ -92,7 +92,7 @@ Result unit is Mbps for throughput; latency values are milliseconds. Omitted sta
 
 ## Connection quality
 
-See the [compile-checked quality example](./CONNECTION_QUALITY.md#typed-result-handling-unreleased-v050-candidate). Quality is opt-in and requires adaptive mode. Its unit is ms, with independent nullable metrics and signed deltas; omitted phases and non-ok statuses are distinct. No extra latency stage is inserted. HTTP probe timing is not ICMP, packet loss, a universal bufferbloat grade, or proof of route/capacity. Only comparable earlier same-run idle and loaded observations yield a delta. See the full [quality guide](./CONNECTION_QUALITY.md).
+See the [compile-checked quality example](./CONNECTION_QUALITY.md#typed-result-handling-v050). Quality is opt-in and requires adaptive mode. Its unit is ms, with independent nullable metrics and signed deltas; omitted phases and non-ok statuses are distinct. No extra latency stage is inserted. HTTP probe timing is not ICMP, packet loss, a universal bufferbloat grade, or proof of route/capacity. Only comparable earlier same-run idle and loaded observations yield a delta. See the full [quality guide](./CONNECTION_QUALITY.md).
 
 ## Cancellation and structured errors
 
