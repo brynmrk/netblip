@@ -6,6 +6,7 @@ import { resolveConfig, parseQualityInteger } from '../src/config.js';
 import { formatQuality, formatQualityTrends } from '../src/quality-output.js';
 import { isQualityHistory, meanHistoryValues } from '../src/quality-history.js';
 import { existsSync, writeFileSync } from 'fs';
+import { runWatchLoop } from '../src/watch-scheduler.js';
 
 const args = process.argv.slice(2);
 
@@ -291,25 +292,14 @@ if (flags.watch) {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   try {
-    while (!controller.signal.aborted) {
-      const start = Date.now();
-      await runOnce();
-      if (controller.signal.aborted) break;
-      const wait = Math.max(0, interval * 1000 - (Date.now() - start));
-      if (wait > 0) {
+    await runWatchLoop({
+      intervalMs: interval * 1000,
+      signal: controller.signal,
+      runOnce,
+      onWait(wait) {
         process.stdout.write(`  ⏱  Next run in ${Math.round(wait / 1000)}s... (Ctrl+C to stop)\n\n`);
-        await new Promise(resolve => {
-          function done() {
-            clearTimeout(timer);
-            controller.signal.removeEventListener('abort', done);
-            resolve();
-          }
-          const timer = setTimeout(done, wait);
-          controller.signal.addEventListener('abort', done, { once: true });
-          if (controller.signal.aborted) done();
-        });
-      }
-    }
+      },
+    });
   } finally {
     process.removeListener('SIGINT', stop);
     process.removeListener('SIGTERM', stop);

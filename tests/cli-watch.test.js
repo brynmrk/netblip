@@ -12,7 +12,7 @@ const cli = fileURLToPath(new URL('../bin/cli.js', import.meta.url))
 const secret = 'fixture-private-query'
 const windows = process.platform === 'win32'
 
-async function fixture(run, { stalled = false, history = [], builtin = false, quality = false } = {}) {
+async function fixture(run, { stalled = false, history = [], builtin = false, quality = false, accelerated = false } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'netblip-watch-'))
 	const historyFile = join(dir, 'history.json')
 	const configFile = join(dir, 'config.json')
@@ -52,7 +52,11 @@ async function fixture(run, { stalled = false, history = [], builtin = false, qu
 	let exited
 	try {
 		function start(args) {
-			child = spawn(process.execPath, [...(builtin ? ['--import', new URL('./fixtures/watch-loopback-provider.js', import.meta.url).href] : []), cli, ...args], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] })
+			const preloads = [
+				...(builtin ? ['--import', new URL('./fixtures/watch-loopback-provider.js', import.meta.url).href] : []),
+				...(accelerated ? ['--import', new URL('./fixtures/watch-interval-clock.js', import.meta.url).href] : []),
+			]
+			child = spawn(process.execPath, [...preloads, cli, ...args], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] })
 			child.stdout.setEncoding('utf8').on('data', value => { output += value })
 			child.stderr.setEncoding('utf8').on('data', value => { output += value })
 			exited = once(child, 'close')
@@ -67,6 +71,12 @@ async function fixture(run, { stalled = false, history = [], builtin = false, qu
 		}
 		await run({ start, waitFor, counts, read: () => JSON.parse(readFileSync(historyFile, 'utf8')), output: () => output,
 			stop: async signal => {
+				if (accelerated) {
+					await waitFor(() => output.includes('watch fixture: retain native interval #5'))
+					assert.deepEqual(output.match(/watch fixture: release interval #\d/g), [1, 2, 3, 4].map(n => 'watch fixture: release interval #' + n))
+					assert.equal((output.match(/Next run in/g) ?? []).length, 5)
+					assert.match(output, /Interval : 10s/)
+				}
 				child.kill(signal)
 				let timer
 				try {
@@ -86,11 +96,11 @@ async function fixture(run, { stalled = false, history = [], builtin = false, qu
 
 const args = ['--watch', '10', '--adaptive', '--duration-ms', '250']
 
-test('CLI watch persists five real runs and isolates custom methodology', { timeout: 65000 }, async () => {
+test('CLI watch persists five real runs and isolates custom methodology', { timeout: 15000 }, async () => {
 	const old = { timestamp: '2020-01-01T00:00:00.000Z', download: 99999, upload: 99999, latency: { avg: 99999 }, provider: 'cloudflare', unit: 'Mbps' }
 	await fixture(async ({ start, waitFor, read, output, stop, counts }) => {
 		start(args)
-		await waitFor(() => output().includes('Last 1 runs avg:'), 55000)
+		await waitFor(() => output().includes('Last 1 runs avg:'), 8000)
 		const entries = read()
 		assert.equal(entries.length, 6)
 		assert.equal(counts.latency, 5)
@@ -108,7 +118,7 @@ test('CLI watch persists five real runs and isolates custom methodology', { time
 		assert.ok(!output().includes(secret))
 		const [code] = await stop('SIGINT')
 		if (!windows) { assert.equal(code, 0); assert.match(output(), /Watch mode stopped after 5 runs/) }
-	}, { history: [old] })
+	}, { history: [old], accelerated: true })
 })
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
@@ -131,12 +141,13 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 	})
 }
 
-test('fixed CLI watch aggregates last five comparable persisted runs and cancels idle timer', { timeout: 65000 }, async () => {
+test('fixed CLI watch aggregates last five comparable persisted runs and cancels idle timer', { timeout: 15000 }, async () => {
 	const old = { timestamp: '2020-01-01T00:00:00.000Z', download: 99999, upload: 99999, latency: { avg: 99999 }, provider: 'cloudflare', unit: 'Mbps' }
 	const mixed = [{ ...old }, { ...old, methodology: { mode: 'adaptive', version: 1 } }, { ...old }]
 	await fixture(async ({ start, waitFor, read, output, stop, counts }) => {
-		start(['--watch', '10'])
-		await waitFor(() => output().includes('Last 5 runs avg:'), 55000)
+		// Exercise the real CLI minimum, even though the fixture skips waits.
+		start(['--watch', '1'])
+		await waitFor(() => output().includes('Last 5 runs avg:'), 8000)
 		await waitFor(() => (output().match(/Next run in/g) ?? []).length === 5)
 		const entries = read()
 		assert.equal(entries.length, 8)
@@ -153,10 +164,10 @@ test('fixed CLI watch aggregates last five comparable persisted runs and cancels
 		assert.equal(counts.download, 5)
 		assert.equal(counts.upload, 5)
 		assert.ok(!output().includes('netblip — internet speed test'))
-	}, { history: mixed })
+	}, { history: mixed, accelerated: true })
 })
 
-test('adaptive built-in watch filters mixed persisted cohorts before last five', { timeout: 65000 }, async () => {
+test('adaptive built-in watch filters mixed persisted cohorts before last five', { timeout: 15000 }, async () => {
 	const methodology = { mode: 'adaptive', version: 1, provider: 'cloudflare', durationMs: 250,
 		warmupDurationMs: 0, maxDownloadBytes: 32768, maxUploadBytes: 32768, maxUploadProbeBytes: 32768,
 		latencySamples: 1, endpoints: { latency: 'cloudflare', download: 'cloudflare', upload: 'cloudflare' } }
@@ -165,7 +176,7 @@ test('adaptive built-in watch filters mixed persisted cohorts before last five',
 		{ ...old, methodology: { ...methodology, endpoints: { ...methodology.endpoints, download: 'custom' } } }]
 	await fixture(async ({ start, waitFor, read, output, stop, counts }) => {
 		start(args)
-		await waitFor(() => output().includes('Last 5 runs avg:'), 55000)
+		await waitFor(() => output().includes('Last 5 runs avg:'), 8000)
 		const entries = read()
 		assert.equal(entries.length, 9)
 		const recent = entries.slice(-5)
@@ -180,14 +191,14 @@ test('adaptive built-in watch filters mixed persisted cohorts before last five',
 		assert.equal(counts.latency, 5)
 		assert.equal(counts.download, 5)
 		assert.equal(counts.upload, 5)
-	}, { history: mixed, builtin: true })
+	}, { history: mixed, builtin: true, accelerated: true })
 })
 
-test('quality CLI watch persists five real runs, valid counts and download alerts', { timeout: 65000 }, async () => {
+test('quality CLI watch persists five real runs, valid counts and download alerts', { timeout: 15000 }, async () => {
 	const old = { timestamp: '2020-01-01T00:00:00.000Z', download: 99999, upload: 99999, latency: { avg: 99999 }, provider: 'cloudflare', unit: 'Mbps' }
 	await fixture(async ({ start, waitFor, read, output, stop, counts }) => {
 		start([...args, '--alert-below', '1000000000'])
-		await waitFor(() => output().includes('Latency increase: unavailable (0/1 valid runs)'), 55000)
+		await waitFor(() => output().includes('Latency increase: unavailable (0/1 valid runs)'), 8000)
 		const entries = read()
 		assert.equal(entries.length, 6)
 		assert.equal(counts.download, 5)
@@ -208,7 +219,7 @@ test('quality CLI watch persists five real runs, valid counts and download alert
 		const [code] = await stop('SIGINT')
 		if (!windows) { assert.equal(code, 0); assert.match(output(), /Watch mode stopped after 5 runs/) }
 		assert.deepEqual(read(), entries)
-	}, { history: [old], quality: true })
+	}, { history: [old], quality: true, accelerated: true })
 })
 
 test('quality CLI watch cancels an active stalled load without partial history', { timeout: 15000 }, async () => {
