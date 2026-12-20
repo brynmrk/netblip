@@ -10,16 +10,26 @@ function invalid() {
 }
 
 function mean(values) {
+	const lower = Math.min(...values)
+	const upper = Math.max(...values)
+	// Constant observations must have an exact mean and zero MAD.
+	if (lower === upper) return upper === 0 ? 0 : upper
 	const sum = values.reduce((total, value) => total + value, 0)
-	// The normal measurement domain is bounded by the probe deadline. Also
-	// keep the calculation finite for unusually large finite injected samples.
-	return Number.isFinite(sum) ? sum / values.length :
-		values.reduce((total, value) => total + value / values.length, 0)
+	// Keep the normal measurement calculation unchanged. If summation
+	// overflows, normalize to [0, 1], average, then rescale. Summing
+	// value / length is not sufficient: rounding can still overflow.
+	const average = Number.isFinite(sum) ? sum / values.length :
+		upper * (values.reduce((total, value) => total + value / upper, 0) / values.length)
+	// Enforce the mathematical bounds despite floating-point roundoff.
+	return Math.min(upper, Math.max(lower, average))
 }
 
 function roundMs(value) {
-	const scaled = value * 100
-	const rounded = Number.isFinite(scaled) ? Math.round(scaled) / 100 : value
+	// At this magnitude binary64 spacing exceeds a cent. Rounding to
+	// hundredths cannot change the representable value; scaling can
+	// introduce spurious rounding or overflow.
+	if (Math.abs(value) >= 2 ** 46) return value
+	const rounded = Math.round(value * 100) / 100
 	return rounded === 0 ? 0 : rounded
 }
 

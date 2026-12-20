@@ -255,3 +255,75 @@ test('invalid stage or endpoint metadata rejects before building a result', () =
 	assert.throws(() => build(['latency'], { latency: phase([1, 2, 3]) }, { probeMethod: 'GET' }), TypeError)
 	assert.throws(() => qualityEndpointCategories('unknown'), TypeError)
 })
+
+test('maximum finite repeated samples retain exact mean, zero MAD and zero delta', () => {
+	const maximum = Number.MAX_VALUE
+	for (const length of [3, 5, 64]) {
+		const samples = Array(length).fill(maximum)
+		const result = build(['latency', 'download'], {
+			latency: phase(samples), download: phase(samples),
+		})
+		const expected = { avgMs: maximum, minMs: maximum, maxMs: maximum, p50Ms: maximum, p95Ms: maximum, jitterMs: 0 }
+		assert.deepEqual(metrics(result.idle), expected)
+		assert.deepEqual(metrics(result.download), expected)
+		assert.equal(result.download.deltaStatus, 'ok')
+		assert.equal(result.download.latencyIncreaseMs, 0)
+		assert.deepEqual(JSON.parse(JSON.stringify(result)), result)
+	}
+})
+
+test('overflowing sums and MAD remain finite for mixed extreme observations', () => {
+	const maximum = Number.MAX_VALUE
+	const result = build(['latency', 'download'], {
+		latency: phase([0, 0, maximum, maximum]),
+		download: phase([0, maximum, maximum]),
+	})
+	assert.deepEqual(metrics(result.idle), {
+		avgMs: maximum / 2, minMs: 0, maxMs: maximum,
+		p50Ms: 0, p95Ms: maximum, jitterMs: maximum / 2,
+	})
+	assert.ok(Math.abs(result.download.avgMs / maximum - 2 / 3) <= Number.EPSILON)
+	assert.ok(Math.abs(result.download.jitterMs / maximum - 4 / 9) <= Number.EPSILON)
+	assert.ok(Math.abs(result.download.latencyIncreaseMs / maximum - 1 / 6) <= Number.EPSILON)
+	assert.equal(result.download.deltaStatus, 'ok')
+	assert.deepEqual(JSON.parse(JSON.stringify(result)), result)
+})
+
+test('extreme signed deltas remain finite in both directions', () => {
+	const maximum = Number.MAX_VALUE
+	for (const [idle, loaded, expected] of [[0, maximum, maximum], [maximum, 0, -maximum]]) {
+		const { download } = build(['latency', 'download'], {
+			latency: phase([idle, idle, idle]), download: phase([loaded, loaded, loaded]),
+		})
+		assert.equal(download.deltaStatus, 'ok')
+		assert.equal(download.latencyIncreaseMs, expected)
+		assert.equal(JSON.parse(JSON.stringify(download)).latencyIncreaseMs, expected)
+	}
+})
+
+test('large finite cent rounding preserves representable values and constant jitter', () => {
+	// Adjacent binary64 values here are more than one cent apart.
+	const sample = 2 ** 46 + 0.015625
+	const { idle } = build(['latency'], { latency: phase([sample, sample, sample]) })
+	assert.deepEqual(metrics(idle), {
+		avgMs: sample, minMs: sample, maxMs: sample,
+		p50Ms: sample, p95Ms: sample, jitterMs: 0,
+	})
+})
+
+test('extreme and ordinary finite inputs keep means and ranks inside their bounds', () => {
+	for (const size of [3, 7, 19, 64, 100]) {
+		const samples = Array.from({ length: size }, (_, index) =>
+			index % 3 === 0 ? Number.MAX_VALUE : index % 3 === 1 ? Number.MIN_VALUE : 1e308)
+		const result = build(['latency'], { latency: phase(samples) })
+		const summary = result.idle
+		assert.equal(summary.status, 'ok')
+		assert.ok(Object.values(metrics(summary)).every(Number.isFinite))
+		for (const value of [summary.avgMs, summary.p50Ms, summary.p95Ms]) {
+			assert.ok(value >= summary.minMs && value <= summary.maxMs)
+		}
+		assert.ok(summary.p50Ms <= summary.p95Ms)
+		assert.ok(summary.jitterMs >= 0)
+		assert.deepEqual(JSON.parse(JSON.stringify(result)), result)
+	}
+})
