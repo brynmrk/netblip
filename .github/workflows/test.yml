@@ -117,18 +117,54 @@ jobs:
           tar -xOzf "${archives[0]}" package/LICENSE > "$package_dir/LICENSE"
           cmp LICENSE "$package_dir/LICENSE"
 
+  typed-consumer:
+    name: Packed TypeScript (${{ matrix.os }}, ${{ matrix.compiler }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        compiler: ['5.9.3', '7.1.2']
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prepare strict packed consumers
+        run: npm --prefix tests/types run packed -- prepare "${{ matrix.compiler }}" "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+      - name: Run emitted ESM on Node 18
+        run: npm --prefix tests/types run packed -- smoke "${{ matrix.compiler }}" "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}" 18
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run emitted ESM on Node 24
+        run: npm --prefix tests/types run packed -- smoke "${{ matrix.compiler }}" "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}" 24
+      - name: Clean typed consumer workspace
+        if: ${{ always() }}
+        run: rm -rf -- "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}"
+
   required-tests:
     name: Node.js tests
-    needs: [test, windows, package, audit]
+    needs: [test, windows, package, audit, typed-consumer]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require successful tests, packaging and security audit
+      - name: Require successful runtime tests, typed consumers, packaging and security audit
         env:
           TEST_RESULT: ${{ needs.test.result }}
           WINDOWS_RESULT: ${{ needs.windows.result }}
           AUDIT_RESULT: ${{ needs.audit.result }}
           PACKAGE_RESULT: ${{ needs.package.result }}
-        run: test "$TEST_RESULT" = success && test "$WINDOWS_RESULT" = success && test "$PACKAGE_RESULT" = success && test "$AUDIT_RESULT" = success
+          TYPED_RESULT: ${{ needs.typed-consumer.result }}
+        run: test "$TEST_RESULT" = success && test "$WINDOWS_RESULT" = success && test "$PACKAGE_RESULT" = success && test "$AUDIT_RESULT" = success && test "$TYPED_RESULT" = success

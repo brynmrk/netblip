@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { cp, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { join, resolve, basename } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const exec = promisify(execFile)
+const root = fileURLToPath(new URL('../', import.meta.url))
+const fixtures = join(root, 'tests', 'types')
+const tooling = join(fixtures, 'tooling')
+const action = process.argv[2]
+const version = process.argv[3]
+const workspace = resolve(process.argv[4] ?? '')
+const pairs = [['Node16', 'Node16'], ['NodeNext', 'NodeNext'], ['ESNext', 'Bundler']]
+const nodeMajors = ['18', '24']
+const declarations = ['index.d.ts', 'measurement-types.d.ts']
+const fixturePins = { 18: '18.19.130', 24: '24.10.1' }
+assert.ok(['5.9.3', '7.1.2'].includes(version), 'Expected pinned compiler version')
+assert.ok(process.argv[4] && basename(workspace) === 'netblip-typed-' + version, 'Expected dedicated temporary workspace')
+assert.notEqual(workspace, root)
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NETBLIP_|NODE_OPTIONS$|NODE_PATH$|NPM_CONFIG_)/i.test(key)))
+Object.assign(env, { HOME: workspace, USERPROFILE: workspace, NETBLIP_CONFIG: join(workspace, 'config.json'), npm_config_cache: join(workspace, 'npm-cache'), npm_config_userconfig: join(workspace, 'empty.npmrc'), npm_config_globalconfig: join(workspace, 'global.npmrc') })
+const npmCli = process.env.npm_execpath
+function reportFailure(error, label) {
+	console.error(label + ' failed (exit ' + error.code + ', signal ' + error.signal + ')')
+	// Print subprocess output directly: Node's error inspection truncates
+	// long traceResolution strings before the actual compiler diagnostics.
+	const output = [error.stdout, error.stderr].filter(Boolean).join('\n')
+	const diagnostics = output.split(/\r?\n/).filter(line => /\b(?:error|warning) TS\d+\b/i.test(line))
+	for (const diagnostic of diagnostics) console.error(diagnostic)
+	if (output) console.error(output)
+}
+async function run(executable, args, cwd, timeout = 60000, expectedFailure = false) {
+	try {
+		return await exec(executable, args, { cwd, env, timeout, maxBuffer: 16 * 1024 * 1024 })
+	} catch (error) {
+		if (!expectedFailure) reportFailure(error, executable + ' ' + args.join(' '))
+		throw error
+	}
+}
+function npm(args, cwd) {
+	assert.ok(npmCli, 'Invoke via npm --prefix tests/types run packed')
+	return run(process.execPath, [npmCli, ...args], cwd, 120000)
+}
+async function json(path, value) {
+	await writeFile(path, JSON.stringify(value, null, '\t') + '\n')
+}
+function consumerDir(major) { return join(workspace, 'consumer-' + major) }
+function compilerDir() { return version === '5.9.3' ? fixtures : join(tooling, 'ts7') }
+async function installTool(directory, destination) {
+	await mkdir(destination, { recursive: true })
+	for (const file of ['package.json', 'package-lock.json']) await cp(join(directory, file), join(destination, file))
+	const lock = JSON.parse(await readFile(join(destination, 'package-lock.json'), 'utf8'))
+	for (const [path, entry] of Object.entries(lock.packages)) {
+		if (!path) continue
+		assert.ok(entry.version && entry.integrity && entry.resolved?.startsWith('https://registry.npmjs.org/'), 'Unpinned registry entry: ' + path)
+	}
+	await npm(['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--registry=https://registry.npmjs.org'], destination)
+	const audit = await npm(['audit', '--audit-level=high', '--registry=https://registry.npmjs.org'], destination)
+	console.log(audit.stdout.trim())
+}
+async function prepare() {
+	assert.equal(process.versions.node.split('.')[0], '24', 'Compiler host must be Node 24')
+	// Create only a new directory; never recursively delete an existing input.
+	await mkdir(workspace)
+	await writeFile(env.NETBLIP_CONFIG, '{}')
+	await writeFile(env.npm_config_userconfig, '')
+	await writeFile(env.npm_config_globalconfig, '')
+	const compiler = join(workspace, 'compiler')
+	await installTool(compilerDir(), compiler)
+	const compilerManifest = JSON.parse(await readFile(join(compiler, 'node_modules', 'typescript', 'package.json'), 'utf8'))
+	assert.equal(compilerManifest.version, version)
+	const bin = typeof compilerManifest.bin === 'string' ? compilerManifest.bin : compilerManifest.bin.tsc
+	assert.ok(bin)
+	const tscPath = join(compiler, 'node_modules', 'typescript', bin)
+	function tsc(args, cwd, expectedFailure = false) { return run(process.execPath, [tscPath, ...args], cwd, 60000, expectedFailure) }
+	const v = await tsc(['--version'], workspace)
+	assert.equal(v.stdout.trim(), 'Version ' + version)
+	console.log(v.stdout.trim())
+	const pack = await npm(['pack', '--json', '--ignore-scripts', '--pack-destination', workspace], root)
+	const [archive] = JSON.parse(pack.stdout)
+	assert.equal(archive.version, '0.4.0')
+	assert.ok(archive.files.some(file => file.path === 'src/index.d.ts'))
+	assert.ok(archive.files.some(file => file.path === 'src/measurement-types.d.ts'))
+	assert.ok(!archive.files.some(file => /^(tests|scripts|node_modules|\.github)\//.test(file.path)))
+	const tarball = join(workspace, archive.filename)
+	const baseConfig = JSON.parse(await readFile(join(fixtures, 'tsconfig.json'), 'utf8')).compilerOptions
+	async function setupConsumer(directory) {
+		await mkdir(directory)
+		await json(join(directory, 'package.json'), { name: 'netblip-typed-consumer', private: true, type: 'module' })
+		await npm(['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', tarball], directory)
+		const installed = join(directory, 'node_modules', 'netblip')
+		const pkg = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
+		assert.equal(pkg.types, './src/index.d.ts')
+		assert.deepEqual(Object.keys(pkg.exports['.']), ['types', 'default'])
+		assert.deepEqual(pkg.exports, { '.': { types: './src/index.d.ts', default: './src/index.js' } })
+		for (const file of declarations) assert.deepEqual(await readFile(join(installed, 'src', file)), await readFile(join(root, 'src', file)))
+		return installed
+	}
+	async function check(directory, label, module, moduleResolution, sources, types, extra = {}) {
+		const options = { ...baseConfig, module, moduleResolution, types, ...extra }
+		await json(join(directory, 'tsconfig.json'), { compilerOptions: options, files: sources })
+		console.log('Checking packed TypeScript ' + label + ' ' + moduleResolution + ' (' + version + ')')
+		const result = await tsc(['-p', 'tsconfig.json', '--listFiles', '--traceResolution', '--pretty', 'false'], directory)
+		const output = result.stdout + result.stderr
+		// listFiles proves that both actual installed declaration files are in
+		// the program, not just mentioned in a failed lookup trace.
+		const lines = output.split(/\r?\n/).map(line => line.trim().replaceAll('\\', '/'))
+		for (const file of declarations) {
+			const expected = (await realpath(join(directory, 'node_modules', 'netblip', 'src', file))).replaceAll('\\', '/')
+			assert.ok(lines.some(line => process.platform === 'win32' ? line.toLowerCase() === expected.toLowerCase() : line === expected), 'Declaration not in compiler program: ' + expected)
+		}
+		console.log('Packed TypeScript ' + label + ' ' + moduleResolution + ' passed (' + version + ')')
+	}
+	const bare = join(workspace, 'consumer-bare')
+	const installed = await setupConsumer(bare)
+	// Preserve every accepted #105/#106 assertion and negative case, replacing
+	// only the relative module specifier (including typeof import expressions).
+	for (const file of ['measurement-cases.ts', 'history-cases.ts']) {
+		const source = await readFile(join(fixtures, file), 'utf8')
+		const rewritten = source.replaceAll("'../../src/index.js'", "'netblip'")
+		assert.notEqual(source, rewritten)
+		assert.ok(!rewritten.includes('../../src/index.js'))
+		await writeFile(join(bare, file), rewritten)
+	}
+	await cp(join(fixtures, 'packed', 'boundary-cases.ts'), join(bare, 'boundary-cases.ts'))
+	for (const [module, resolution] of pairs) {
+		await check(bare, 'bare', module, resolution, ['measurement-cases.ts', 'history-cases.ts', 'boundary-cases.ts'], [])
+	}
+	// Explicit fault injection: a simple unsuppressed import must fail if the
+	// installed declaration is absent or degraded to any. Restore before exit.
+	const probe = join(bare, 'probe.ts')
+	await writeFile(probe, "import { speedtest } from 'netblip'\ntype IsAny<Value> = 0 extends (1 & Value) ? true : false\ntype RequireFalse<Value extends false> = Value\ntype Check = RequireFalse<IsAny<typeof speedtest>>\n")
+	const entry = join(installed, 'src', 'index.d.ts')
+	const backup = entry + '.backup'
+	await json(join(bare, 'tsconfig.json'), { compilerOptions: { ...baseConfig, module: 'NodeNext', moduleResolution: 'NodeNext', types: [] }, files: ['probe.ts'] })
+	await tsc(['-p', 'tsconfig.json', '--pretty', 'false'], bare)
+	await rename(entry, backup)
+	try {
+		await assert.rejects(tsc(['-p', 'tsconfig.json', '--pretty', 'false'], bare, true), error => {
+			const matches = (error.code === 2 || error.code === 1) && /\bTS(?:7016|2307)\b/.test(error.stdout + error.stderr)
+			if (!matches) reportFailure(error, 'Unexpected missing-declaration diagnostic')
+			return matches
+		})
+		console.log('Missing declaration rejected (' + version + ')')
+		await writeFile(entry, 'export const speedtest: any\n')
+		await assert.rejects(tsc(['-p', 'tsconfig.json', '--pretty', 'false'], bare, true), error => {
+			const matches = (error.code === 2 || error.code === 1) && /\bTS2344\b/.test(error.stdout + error.stderr)
+			if (!matches) reportFailure(error, 'Unexpected any-declaration diagnostic')
+			return matches
+		})
+		console.log('Any declaration rejected (' + version + ')')
+	} finally {
+		await rm(entry, { force: true })
+		await rename(backup, entry)
+	}
+	for (const major of nodeMajors) {
+		const typesTool = join(workspace, 'node-types-' + major)
+		await installTool(join(tooling, 'node' + major), typesTool)
+		const nodeTypes = JSON.parse(await readFile(join(typesTool, 'node_modules', '@types', 'node', 'package.json'), 'utf8'))
+		assert.equal(nodeTypes.version, fixturePins[major])
+		const directory = consumerDir(major)
+		await setupConsumer(directory)
+		// The independently locked typings are consumer tooling only, not
+		// dependencies of the package or the no-ambient fixture.
+		for (const name of ['@types', 'undici-types']) await cp(join(typesTool, 'node_modules', name), join(directory, 'node_modules', name), { recursive: true })
+		for (const file of ['native-signal.ts', 'runtime.ts']) await cp(join(fixtures, 'packed', file), join(directory, file))
+		for (const [module, resolution] of pairs) {
+			await check(directory, 'Node ' + major + ' signal', module, resolution, ['native-signal.ts', 'runtime.ts'], ['node'])
+			if (resolution !== 'Bundler') {
+				await check(directory, 'Node ' + major + ' emit', module, resolution, ['runtime.ts'], ['node'], { noEmit: false, noEmitOnError: true, outDir: 'emit-' + resolution })
+			}
+		}
+	}
+	console.log('Packed TypeScript preparation passed (' + version + ')')
+}
+async function smoke(major) {
+	assert.ok(nodeMajors.includes(major))
+	assert.equal(process.versions.node.split('.')[0], major)
+	const sockets = new Set()
+	const server = createServer((req, res) => {
+		if (req.url === '/latency') return res.end()
+		if (req.url === '/download') return res.end(Buffer.alloc(65536))
+		if (req.url === '/upload') { req.resume(); return req.on('end', () => res.end('ok')) }
+		res.writeHead(404).end()
+	})
+	server.on('connection', socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)) })
+	try {
+		server.listen(0, '127.0.0.1')
+		await once(server, 'listening')
+		const base = 'http://127.0.0.1:' + server.address().port
+		for (const resolution of ['Node16', 'NodeNext']) {
+			const directory = consumerDir(major)
+			const output = join(directory, 'emit-' + resolution, 'runtime.js')
+			const result = await run(process.execPath, [output, base, join(workspace, 'absent-history.json')], directory, 20000)
+			assert.match(result.stdout, /Emitted ESM loopback passed/)
+			console.log('Packed emitted ESM ' + version + ' ' + resolution + ' Node ' + major + ' passed')
+		}
+	} finally {
+		for (const socket of sockets) socket.destroy()
+		if (server.listening) await new Promise(resolve => server.close(resolve))
+	}
+}
+if (action === 'prepare') await prepare()
+else if (action === 'smoke') await smoke(process.argv[5])
+else throw new Error('Expected prepare or smoke')
