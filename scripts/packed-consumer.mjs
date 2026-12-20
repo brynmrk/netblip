@@ -13,6 +13,50 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const dir = await mkdtemp(join(tmpdir(), 'netblip-packed-'))
 const baseline = process.argv.includes('--published')
 const publishedVersion = '0.4.0'
+// Exact public tarball surface of the accepted v0.4.0 release.
+// Candidate adds only the two declaration files; intentional future package
+// content changes must explicitly update this list.
+const publishedFiles = [
+	'LICENSE',
+	'README.md',
+	'bin/cli.js',
+	'netblip.config.example.json',
+	'package.json',
+	'src/adaptive-download.js',
+	'src/adaptive-upload.js',
+	'src/config.js',
+	'src/connection-quality.js',
+	'src/download.js',
+	'src/history.js',
+	'src/index.js',
+	'src/latency-probe.js',
+	'src/latency.js',
+	'src/loaded-latency.js',
+	'src/network.js',
+	'src/providers.js',
+	'src/quality-history.js',
+	'src/quality-output.js',
+	'src/range.js',
+	'src/upload-transport.js',
+	'src/upload.js',
+	'src/watch-scheduler.js',
+]
+const declarationFiles = ['src/index.d.ts', 'src/measurement-types.d.ts']
+const expectedFiles = [...publishedFiles, ...(baseline ? [] : declarationFiles)].sort()
+
+async function installedFiles(directory, prefix = '') {
+	const files = []
+	for (const entry of await readdir(directory, { withFileTypes: true })) {
+		const path = prefix + entry.name
+		if (entry.isDirectory()) files.push(...await installedFiles(join(directory, entry.name), path + '/'))
+		else {
+			assert.ok(entry.isFile(), 'Unexpected package entry: ' + path)
+			files.push(path)
+		}
+	}
+	return files
+}
+
 const modes = ['fixed', 'adaptive']
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NETBLIP_|NODE_OPTIONS$|NPM_CONFIG_)/i.test(key)))
 Object.assign(env, { HOME: dir, USERPROFILE: dir, NETBLIP_CONFIG: join(dir, 'config.json'), npm_config_cache: join(dir, 'npm-cache'), npm_config_userconfig: join(dir, 'empty.npmrc'), npm_config_globalconfig: join(dir, 'global.npmrc') })
@@ -66,9 +110,8 @@ try {
 		const { stdout } = await npm(['pack', '--json', '--ignore-scripts', '--pack-destination', dir], root)
 		const [pack] = JSON.parse(stdout)
 		assert.equal(pack.version, manifest.version)
-		const paths = pack.files.map(file => file.path)
-		for (const path of ['LICENSE', 'README.md', 'package.json', 'bin/cli.js', 'src/index.js', 'netblip.config.example.json']) assert.ok(paths.includes(path), path)
-		assert.ok(paths.every(path => !/^(tests|scripts|\.github|node_modules)\//.test(path)))
+		const paths = pack.files.map(file => file.path).sort()
+		assert.deepEqual(paths, expectedFiles, 'Unexpected candidate tarball contents')
 		target = join(dir, pack.filename)
 	}
 	await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'isolated-consumer', private: true, type: 'module' }))
@@ -79,12 +122,31 @@ try {
 	assert.equal(pkg.name, 'netblip')
 	assert.equal(pkg.type, 'module')
 	assert.equal(pkg.main, './src/index.js')
-	assert.deepEqual(pkg.exports, { '.': './src/index.js' })
+	if (baseline) {
+		assert.equal(Object.hasOwn(pkg, 'types'), false)
+		assert.deepEqual(pkg.exports, { '.': './src/index.js' })
+	} else {
+		assert.equal(pkg.types, './src/index.d.ts')
+		assert.deepEqual(pkg.exports, { '.': { types: './src/index.d.ts', default: './src/index.js' } })
+		// Condition order is significant: TypeScript must see types first.
+		assert.deepEqual(Object.keys(pkg.exports['.']), ['types', 'default'])
+		for (const path of declarationFiles) {
+			assert.equal(await readFile(join(installed, path), 'utf8'), await readFile(join(root, path), 'utf8'), path)
+		}
+	}
 	assert.deepEqual(pkg.bin, { netblip: 'bin/cli.js' })
 	assert.equal(pkg.license, 'MIT')
 	assert.deepEqual(pkg.dependencies ?? {}, {})
 	assert.deepEqual(pkg.optionalDependencies ?? {}, {})
 	assert.deepEqual(pkg.peerDependencies ?? {}, {})
+	assert.deepEqual(pkg.devDependencies ?? {}, {})
+	assert.deepEqual(pkg.bundleDependencies ?? [], [])
+	assert.deepEqual(pkg.bundledDependencies ?? [], [])
+	for (const name of ['preinstall', 'install', 'postinstall', 'prepublish', 'prepublishOnly', 'preprepare', 'prepare', 'postprepare', 'prepack', 'postpack', 'prebuild', 'build', 'postbuild']) {
+		assert.equal(Object.hasOwn(pkg.scripts ?? {}, name), false, 'Unexpected package lifecycle/build script: ' + name)
+	}
+	assert.deepEqual((await installedFiles(installed)).sort(), expectedFiles, 'Unexpected installed package contents')
+	console.log((baseline ? 'Published baseline' : 'Packed candidate') + ' metadata and contents passed')
 	assert.deepEqual((await readdir(join(dir, 'node_modules'))).filter(name => !name.startsWith('.')), ['netblip'])
 	if (!baseline) assert.equal(await readFile(join(installed, 'LICENSE'), 'utf8'), await readFile(join(root, 'LICENSE'), 'utf8'))
 	const shim = join(dir, 'node_modules', '.bin', process.platform === 'win32' ? 'netblip.cmd' : 'netblip')
@@ -190,11 +252,32 @@ try {
 	await writeFile(join(dir, 'consumer.mjs'), `
 		import assert from 'node:assert/strict'
 		import netblip, { speedtest, loadHistory, computeTrends } from 'netblip'
+		import * as namespace from 'netblip'
+		assert.deepEqual(Object.keys(namespace).sort(), ['computeTrends', 'default', 'loadHistory', 'speedtest'])
+		assert.deepEqual(Object.keys(netblip).sort(), ['computeTrends', 'loadHistory', 'speedtest'])
+		assert.equal(namespace.default, netblip)
+		assert.equal(namespace.speedtest, speedtest)
+		assert.equal(namespace.loadHistory, loadHistory)
+		assert.equal(namespace.computeTrends, computeTrends)
+		assert.equal(typeof speedtest, 'function')
 		assert.equal(netblip.speedtest, speedtest)
 		assert.equal(netblip.loadHistory, loadHistory)
 		assert.equal(netblip.computeTrends, computeTrends)
 		assert.equal(typeof loadHistory, 'function')
 		assert.equal(typeof computeTrends, 'function')
+		for (const specifier of [
+			'netblip/src/index.js',
+			'netblip/src/history.js',
+			'netblip/src/index.d.ts',
+			'netblip/src/measurement-types.d.ts',
+			'netblip/measurement-types.js',
+			'netblip/package.json',
+			'netblip/bin/cli.js',
+			'netblip/netblip.config.example.json',
+		]) {
+			await assert.rejects(() => import(specifier), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, specifier)
+		}
+		console.log('Installed runtime exports and blocked deep imports passed')
 		const history = loadHistory(process.argv[3])
 		assert.ok(history.length >= 1)
 		assert.ok(computeTrends(history).count >= 1)
