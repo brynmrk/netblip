@@ -66,7 +66,7 @@ Published December 19, 2026 from commit `6cf7d55cdf1c4b1c21fa99e2482291ef52263d6
 
 ## v0.4.0 — Connection quality
 
-**Implementation tracker:** 8/10 issues closed. [#78 accepted](https://github.com/brynmrk/netblip/issues/78#issuecomment-7869653778), [#79 accepted](https://github.com/brynmrk/netblip/issues/79#issuecomment-7870073874), [#80 accepted](https://github.com/brynmrk/netblip/issues/80#issuecomment-7870370847), [#81 accepted](https://github.com/brynmrk/netblip/issues/81#issuecomment-7870662157), [#82 accepted](https://github.com/brynmrk/netblip/issues/82#issuecomment-7870944753), [#83 accepted](https://github.com/brynmrk/netblip/issues/83#issuecomment-7879370785), [#84 accepted](https://github.com/brynmrk/netblip/issues/84#issuecomment-7879724590), [#85 accepted](https://github.com/brynmrk/netblip/issues/85#issuecomment-7879985855); #86 is next. GitHub issue states are authoritative; update this section when scope, dependencies or completion change. Each issue lists acceptance criteria and regression constraints. No version bump until separate release preparation.
+**Implementation tracker:** 9/10 issues closed. [#78 accepted](https://github.com/brynmrk/netblip/issues/78#issuecomment-7869653778), [#79 accepted](https://github.com/brynmrk/netblip/issues/79#issuecomment-7870073874), [#80 accepted](https://github.com/brynmrk/netblip/issues/80#issuecomment-7870370847), [#81 accepted](https://github.com/brynmrk/netblip/issues/81#issuecomment-7870662157), [#82 accepted](https://github.com/brynmrk/netblip/issues/82#issuecomment-7870944753), [#83 accepted](https://github.com/brynmrk/netblip/issues/83#issuecomment-7879370785), [#84 accepted](https://github.com/brynmrk/netblip/issues/84#issuecomment-7879724590), [#85 accepted](https://github.com/brynmrk/netblip/issues/85#issuecomment-7879985855), [#86 accepted](https://github.com/brynmrk/netblip/issues/86#issuecomment-7880244186); #87 is the final readiness gate. GitHub issue states are authoritative; update this section when scope, dependencies or completion change. Each issue lists acceptance criteria and regression constraints. No version bump until separate release preparation.
 
 | Order | Issue | Deliverable | Depends on |
 | --- | --- | --- | --- |
@@ -83,7 +83,7 @@ Published December 19, 2026 from commit `6cf7d55cdf1c4b1c21fa99e2482291ef52263d6
 
 Design contract for #78: [Connection quality measurement contract](./docs/CONNECTION_QUALITY_CONTRACT.md). Accepted through PR #89 and post-merge CI 50504484346.
 
-Issues #81 and #82 can proceed independently after #80; both must finish before #83. Keep the remaining sequence gated by dependencies. Follow the accepted #78 contract for names, defaults, limits, sampling windows, statistics and supported mode combinations. Quality is opt-in and adaptive-only; fixed remains the default. No subjective letter grades in scope.
+Issues #81 and #82 were accepted before #83; #78–86 are closed. #87 reconciles documentation and the [release-readiness checklist and evidence](./docs/QUALITY_RELEASE_READINESS.md). #87 closure establishes readiness for separately authorized release preparation, not publication. Follow the accepted #78 contract for names, defaults, limits, sampling windows, statistics and supported mode combinations. Quality is opt-in and adaptive-only; fixed remains the default. No subjective letter grades in scope.
 
 ### v0.4.0 acceptance and regression gates
 

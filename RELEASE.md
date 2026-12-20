@@ -2,6 +2,8 @@
 
 Latest verified release: v0.3.0. This checklist records the completed v0.3.0 release; reset the checklist and obtain fresh maintainer approval for each subsequent release. Check npm for current availability.
 
+For the unpublished v0.4.0 connection-quality candidate, use the separate [release-readiness evidence and unchecked future-release checklist](./docs/QUALITY_RELEASE_READINESS.md). Historical checked boxes below do not authorize or satisfy the next release.
+
 ## Before release approval
 
 - [x] All five release blockers (#66–70) in [ROADMAP.md](./ROADMAP.md) closed. Implementation CI and live validation evidence are linked there.
