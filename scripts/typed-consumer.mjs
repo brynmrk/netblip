@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { join, resolve, basename } from 'node:path'
-import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const exec = promisify(execFile)
@@ -126,10 +125,10 @@ async function prepare() {
 	await tsc(['-p', 'tsconfig.json', '--pretty', 'false'], bare)
 	await rename(entry, backup)
 	try {
-		await assert.rejects(tsc(['-p', 'tsconfig.json', '--pretty', 'false'], bare), error => error.code === 2 || error.code === 1)
+		await assert.rejects(tsc(['-p', 'tsconfig.json', '--pretty', 'false'], bare), error => (error.code === 2 || error.code === 1) && /\bTS(?:7016|2307)\b/.test(error.stdout + error.stderr))
 		console.log('Missing declaration rejected (' + version + ')')
 		await writeFile(entry, 'export const speedtest: any\n')
-		await assert.rejects(tsc(['-p', 'tsconfig.json', '--pretty', 'false'], bare), error => error.code === 2 || error.code === 1)
+		await assert.rejects(tsc(['-p', 'tsconfig.json', '--pretty', 'false'], bare), error => (error.code === 2 || error.code === 1) && /\bTS2344\b/.test(error.stdout + error.stderr))
 		console.log('Any declaration rejected (' + version + ')')
 	} finally {
 		await rm(entry, { force: true })
