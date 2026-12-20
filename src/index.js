@@ -8,6 +8,7 @@ import { resolveProvider } from './providers.js';
 import { saveResult, loadHistory, computeTrends } from './history.js';
 import { createLatencyProbeRunner, collectQualityIdle, latencyProbeMethod } from './latency-probe.js';
 import { buildQualityResult, idleQualityObservations, qualityEndpointCategories } from './connection-quality.js';
+import { NetworkAbortError } from './network.js';
 
 export { loadHistory, computeTrends };
 
@@ -110,6 +111,10 @@ export async function speedtest(opts = {}) {
         measurements[stage] = measured.mbps;
         phases[stage] = { ...identity, observations: measured.loaded, loadEndpoint: categories[stage] };
       }
+      // A stage can resolve just before cancellation is observed in this
+      // continuation. Do not return a quality result or save history after
+      // that cancellation, even when this was the final selected stage.
+      if (signal?.aborted) throw new NetworkAbortError(stage, signal.reason);
       continue;
     }
     if (stage === 'latency') {

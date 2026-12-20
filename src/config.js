@@ -194,6 +194,9 @@ function validateConfig(config) {
     throw new TypeError('onProgress must be a function');
   }
 
+  // Snapshot enabled stage order before discovery/progress callbacks. Spreading
+  // also exposes sparse entries to the existing validation below.
+  if (config.connectionQuality.enabled && Array.isArray(config.stages)) config.stages = [...config.stages];
   const validStages = ['latency', 'download', 'upload'];
   if (!Array.isArray(config.stages) || config.stages.length === 0 ||
     config.stages.some((stage) => !validStages.includes(stage)) ||

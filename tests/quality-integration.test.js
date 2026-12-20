@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:http'
-import { once } from 'node:events'
+import { once, getEventListeners } from 'node:events'
 import { resolveConfig, QUALITY_DEFAULTS } from '../src/config.js'
 import { speedtest } from '../src/index.js'
 import * as api from '../src/index.js'
@@ -302,4 +302,158 @@ test('CLI file and env quality settings use same enabled output and explicit dis
 		for (const socket of sockets) socket.destroy()
 		await new Promise(resolve => server.close(resolve))
 	}
+})
+
+test('quality sparse stage arrays reject before discovery or progress', async () => {
+	let requests = 0
+	let progress = 0
+	globalThis.fetch = async () => { requests++; throw new Error('Unexpected network request') }
+	await assert.rejects(speedtest({ ...enabled, provider: 'fast', stages: Array(1),
+		onProgress() { progress++ } }), /stages must be/)
+	assert.equal(requests, 0)
+	assert.equal(progress, 0)
+})
+
+test('quality stage order is snapshotted before progress callbacks can mutate caller options', async () => {
+	const calls = mock()
+	const stages = ['latency']
+	const progress = []
+	const result = await speedtest({ ...enabled, stages, latencyUrl: probeUrl, latencySamples: 3,
+		onProgress(event) { progress.push(event.stage); stages.push('download') } })
+	assert.deepEqual(progress, ['latency'])
+	assert.equal(calls.length, 3)
+	assert.deepEqual(Object.keys(result.quality).sort(), ['idle', 'probeEndpoint', 'probeMethod', 'unit', 'version'])
+})
+
+test('abort between final loaded stage settlement and API continuation rejects result', async () => {
+	const controller = new AbortController()
+	const reason = new Error('cancel at stage settlement')
+	let calls = 0
+	globalThis.fetch = async (url) => {
+		calls++
+		assert.equal(url, downloadUrl)
+		return {
+			status: 200, headers: new Headers(),
+			body: { getReader() { return {
+				async read() { return { done: false, value: new Uint8Array(16) } },
+				cancel() {},
+				releaseLock() { queueMicrotask(() => controller.abort(reason)) },
+			} } },
+		}
+	}
+	await assert.rejects(speedtest({ ...enabled, signal: controller.signal, stages: ['download'],
+		latencyUrl: probeUrl, downloadUrl, adaptive: { durationMs: 1000, maxDownloadBytes: 16 } }),
+		error => error.code === 'NETBLIP_ABORTED' && error.stage === 'download' && error.cause === reason)
+	assert.equal(calls, 1)
+	assert.equal(getEventListeners(controller.signal, 'abort').length, 0)
+})
+
+test('quality abort during loaded probe cancels both lanes and does not save history', async () => {
+	const controller = new AbortController()
+	const historyFile = join(dir, 'cancelled.json')
+	const progress = []
+	let probes = 0
+	let probeSignal
+	let loadSignal
+	let resolveLate
+	let disposed = 0
+	let released = 0
+	let cancelled = 0
+	globalThis.fetch = async (url, options) => {
+		if (url === probeUrl) {
+			if (++probes <= 3) return new Response(null, { status: 200 })
+			probeSignal = options.signal
+			return new Promise(resolve => {
+				resolveLate = resolve
+				controller.abort()
+			})
+		}
+		assert.equal(url, downloadUrl)
+		loadSignal = options.signal
+		return {
+			status: 200, headers: new Headers(),
+			body: { getReader() { return {
+				async read() { return { done: false, value: new Uint8Array(8) } },
+				cancel() { cancelled++ },
+				releaseLock() { released++ },
+			} } },
+		}
+	}
+	await assert.rejects(speedtest({ ...enabled, latencyUrl: probeUrl, downloadUrl, latencySamples: 3,
+		saveHistory: true, historyFile, signal: controller.signal, onProgress: event => progress.push(event.stage),
+		adaptive: { durationMs: 1000, maxDownloadBytes: 16 } }),
+		{ code: 'NETBLIP_ABORTED', stage: 'download' })
+	assert.deepEqual(progress, ['latency', 'download'])
+	assert.equal(probes, 4)
+	assert.equal(probeSignal.aborted, true)
+	assert.equal(loadSignal.aborted, true)
+	assert.equal(cancelled, 1)
+	assert.equal(released, 1)
+	assert.equal(getEventListeners(controller.signal, 'abort').length, 0)
+	resolveLate({ status: 200, body: { cancel() { disposed++ } } })
+	await new Promise(resolve => setImmediate(resolve))
+	assert.equal(disposed, 1)
+	assert.throws(() => readFileSync(historyFile), { code: 'ENOENT' })
+})
+
+test('late loaded probe holds the same invocation guard when the next idle stage starts', async () => {
+	const progress = []
+	let probes = 0
+	let resolveLate
+	let probeSignal
+	let disposed = 0
+	globalThis.fetch = async (url, options) => {
+		if (url === probeUrl) {
+			probes++
+			probeSignal = options.signal
+			if (probes > 1) return new Response(null, { status: 200 })
+			return new Promise(resolve => { resolveLate = resolve })
+		}
+		assert.equal(url, downloadUrl)
+		return {
+			status: 200, headers: new Headers(),
+			body: { getReader() { return {
+				async read() { return { done: false, value: new Uint8Array(8) } },
+				cancel() {},
+				releaseLock() {},
+			} } },
+		}
+	}
+	await assert.rejects(speedtest({ ...enabled, latencyUrl: probeUrl, downloadUrl,
+		stages: ['download', 'latency'], latencySamples: 3,
+		adaptive: { durationMs: 1000, maxDownloadBytes: 16 },
+		onProgress: event => progress.push(event.stage) }), /All latency probes failed/)
+	assert.deepEqual(progress, ['download', 'latency'])
+	assert.equal(probes, 1)
+	assert.equal(probeSignal.aborted, true)
+	resolveLate({ status: 200, body: { cancel() { disposed++ } } })
+	await new Promise(resolve => setImmediate(resolve))
+	assert.equal(disposed, 1)
+	// A separate invocation owns a fresh guard.
+	const result = await speedtest({ ...enabled, latencyUrl: probeUrl, stages: ['latency'], latencySamples: 3 })
+	assert.equal(result.quality.idle.status, 'ok')
+	assert.equal(probes, 4)
+})
+
+test('quality public range probes preserve signed URL and strict one-byte protocol', async () => {
+	const signed = 'https://fixture.nflxvideo.net/probe?sig=A%2FB%3D&order=2'
+	const calls = []
+	globalThis.fetch = async (url, options) => {
+		calls.push({ url, options })
+		return new Response(new Uint8Array([1]), {
+			status: 206, headers: { 'Content-Range': 'bytes 0-0/1024', 'Content-Length': '1', 'Content-Encoding': 'identity' },
+		})
+	}
+	const result = await speedtest({ ...enabled, latencyUrl: signed, stages: ['latency'], latencySamples: 3 })
+	assert.equal(result.quality.probeMethod, 'range')
+	assert.equal(result.quality.idle.status, 'ok')
+	assert.equal(calls.length, 3)
+	for (const call of calls) {
+		assert.equal(call.url, signed)
+		assert.equal(call.options.method, 'GET')
+		assert.equal(call.options.redirect, 'error')
+		assert.deepEqual(call.options.headers, { Range: 'bytes=0-0', 'Accept-Encoding': 'identity' })
+	}
+	assert.ok(!JSON.stringify(result.quality).includes('fixture.nflxvideo.net'))
+	assert.ok(!JSON.stringify(result.quality).includes('A%2FB'))
 })
