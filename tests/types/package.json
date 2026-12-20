@@ -1,0 +1,12 @@
+{
+	"name": "netblip-measurement-type-fixture",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"check": "tsc --version && tsc -p tsconfig.json"
+	},
+	"devDependencies": {
+		"typescript": "5.9.3"
+	}
+}
