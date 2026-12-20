@@ -4,7 +4,8 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"check": "tsc --version && tsc -p tsconfig.json"
+		"check": "tsc --version && tsc -p tsconfig.json",
+		"packed": "node ../../scripts/typed-consumer.mjs"
 	},
 	"devDependencies": {
 		"typescript": "5.9.3"

@@ -1,0 +1,9 @@
+{
+	"name": "netblip-ts7-compiler-fixture",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"typescript": "7.1.2"
+	}
+}

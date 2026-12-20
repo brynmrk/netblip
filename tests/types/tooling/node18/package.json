@@ -1,0 +1,10 @@
+{
+	"name": "netblip-node18-typing-fixture",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@types/node": "18.19.130",
+		"undici-types": "5.26.5"
+	}
+}

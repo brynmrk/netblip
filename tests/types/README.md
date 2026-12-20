@@ -30,3 +30,7 @@ change here. #107 configures explicit root package type exports and #108 validat
 actual installed packed-consumer resolution, both compiler pins, full module
 resolution/host coverage, real Node AbortSignal assignability and emitted ESM
 smoke. This fixture alone is not evidence of full package compatibility.
+
+## Packed-consumer matrix (#108)
+
+The separate required matrix uses Ubuntu/Windows Node 24 compiler hosts and TypeScript 5.9.3/7.1.2. It installs a local candidate tarball in clean temporary consumers, reuses the accepted 72 assertions and 75 negative cases through bare imports, adds boundary cases, verifies the actual declaration files in the compiler program, rejects missing/any declarations, and separately checks real Node 18/24 AbortSignal typings in all three resolution modes. Emit Node16 and NodeNext consumers and execute under the matching Node 18/24 runtime; Bundler is type checking only. Compiler and Node typing tooling is independently locked and audited, never a NetBlip dependency. The original declaration-only fixture and all published baseline runtime checks remain intact. CI removes the dedicated temporary directory even on failure. No public NetBlip tarball fetch is added by the typed consumer.

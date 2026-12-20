@@ -1,0 +1,10 @@
+{
+	"name": "netblip-node24-typing-fixture",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@types/node": "24.10.1",
+		"undici-types": "7.16.0"
+	}
+}
