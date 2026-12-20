@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
 import { join, dirname } from 'path';
 import { homedir } from 'os';
+import { isQualityHistory, hasFullHistoryMeasurement, qualityHistoryKey, aggregateQualityHistory } from './quality-history.js';
 
 /**
  * Default history file location: ~/.netblip/history.json
@@ -19,7 +20,8 @@ export function loadHistory(historyPath) {
   const path = getHistoryPath(historyPath);
   if (!existsSync(path)) return [];
   try {
-    return JSON.parse(readFileSync(path, 'utf8'));
+    const parsed = JSON.parse(readFileSync(path, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
@@ -51,8 +53,16 @@ export function saveResult(result, historyPath, methodology) {
  * @returns {object|null}
  */
 export function selectHistoryCohort(entries) {
-  if (!entries?.length) return [];
+  if (!Array.isArray(entries) || !entries.length) return [];
+  entries = entries.filter(entry => entry && typeof entry === 'object' && !Array.isArray(entry));
+  if (!entries.length) return [];
   const latest = entries[entries.length - 1];
+  if (isQualityHistory(latest)) {
+    const key = qualityHistoryKey(latest);
+    return key === null ? [latest] : entries.filter(entry => qualityHistoryKey(entry) === key);
+  }
+  // A malformed quality record cannot be interpreted as fixed or v1.
+  entries = entries.filter(entry => !isQualityHistory(entry));
   const metadata = latest.methodology;
   if (!metadata || metadata.mode === 'fixed') return entries.filter(e => !e.methodology || e.methodology.mode === 'fixed');
   if (metadata.mode !== 'adaptive' || metadata.version !== 1 || !metadata.endpoints || Object.values(metadata.endpoints).includes('custom')) return [latest];
@@ -72,6 +82,8 @@ export function selectHistoryCohort(entries) {
 export function computeTrends(entries) {
   entries = selectHistoryCohort(entries);
   if (!entries || entries.length === 0) return null;
+  if (isQualityHistory(entries.at(-1)) && !entries.every(hasFullHistoryMeasurement)) return null;
+  const quality = aggregateQualityHistory(entries);
 
   const avg = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
   const trend = (arr) => {
@@ -115,6 +127,7 @@ export function computeTrends(entries) {
       trend: invertTrend(trend(latencies)), // higher latency = worse = declining
     },
     unit: 'Mbps',
+    ...(quality ? { quality } : {}),
   };
 }
 
