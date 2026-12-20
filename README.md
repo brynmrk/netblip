@@ -8,6 +8,8 @@
 
 **Version guide:** [v0.3.0](https://www.npmjs.com/package/netblip/v/0.3.0) is published and supports opt-in adaptive measurements. The preceding v0.2.3 release supports fixed measurements only. Version-specific examples require v0.3.0 or later.
 
+**Development only:** [Opt-in connection quality (v0.4.0 candidate)](./docs/CONNECTION_QUALITY.md) documents the upcoming adaptive HTTP latency summaries and CLI/API settings. Not available in published v0.3.0.
+
 ## Install
 
 ```bash

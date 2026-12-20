@@ -7,12 +7,17 @@
     "maxUploadBytes": 20971520,
     "maxUploadProbeBytes": 8388608
   },
-  "provider":       "cloudflare",
+  "connectionQuality": {
+    "enabled": false,
+    "sampleIntervalMs": 250,
+    "probeTimeoutMs": 1000,
+    "maxProbesPerStage": 32
+  },
+  "provider": "cloudflare",
   "latencySamples": 5,
-  "uploadSizeMB":   10,
-
-  "// provider":      "Set to 'cloudflare' (default) or 'fast' (Netflix fast.com)",
-  "// latencyUrl":    "Override provider latency URL (optional)",
-  "// downloadUrl":   "Override provider download URL (optional)",
-  "// uploadUrl":     "Override provider upload URL (optional)"
+  "uploadSizeMB": 10,
+  "// provider": "Set to 'cloudflare' (default) or 'fast' (Netflix fast.com)",
+  "// latencyUrl": "Override provider latency URL (optional)",
+  "// downloadUrl": "Override provider download URL (optional)",
+  "// uploadUrl": "Override provider upload URL (optional)"
 }

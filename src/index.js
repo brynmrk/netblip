@@ -6,6 +6,9 @@ import { measureUpload } from './upload.js';
 import { resolveConfig } from './config.js';
 import { resolveProvider } from './providers.js';
 import { saveResult, loadHistory, computeTrends } from './history.js';
+import { createLatencyProbeRunner, collectQualityIdle, latencyProbeMethod } from './latency-probe.js';
+import { buildQualityResult, idleQualityObservations, qualityEndpointCategories } from './connection-quality.js';
+import { NetworkAbortError } from './network.js';
 
 export { loadHistory, computeTrends };
 
@@ -26,6 +29,11 @@ export { loadHistory, computeTrends };
  * @param {number} [opts.adaptive.maxDownloadBytes=52428800] - Integer 1–104857600
  * @param {number} [opts.adaptive.maxUploadBytes=20971520] - Integer 1–104857600 attempted bytes
  * @param {number} [opts.adaptive.maxUploadProbeBytes=8388608] - Integer 1–8388608, capped by upload budget
+ * @param {object} [opts.connectionQuality] - Opt-in adaptive-only HTTP probe quality
+ * @param {boolean} [opts.connectionQuality.enabled=false]
+ * @param {number} [opts.connectionQuality.sampleIntervalMs=250] - Integer 100–5000
+ * @param {number} [opts.connectionQuality.probeTimeoutMs=1000] - Integer 100–5000
+ * @param {number} [opts.connectionQuality.maxProbesPerStage=32] - Integer 1–64
  * @param {boolean} [opts.saveHistory=false] - Requires all three stages
  * @param {string} [opts.historyFile] - Custom history path
  * @param {string[]} [opts.stages=['latency','download','upload']] - measure only selected stages
@@ -69,9 +77,46 @@ export async function speedtest(opts = {}) {
 
   const measurements = {};
   const adaptive = config.measurementMode === 'adaptive';
+  const qualityEnabled = config.connectionQuality.enabled;
+  const runner = qualityEnabled ? createLatencyProbeRunner() : null;
+  const probeMethod = qualityEnabled ? latencyProbeMethod(latencyUrl) : null;
+  const categories = qualityEnabled ? qualityEndpointCategories(actualProvider, config) : null;
+  const phases = qualityEnabled ? {} : null;
+  const loadedLatency = qualityEnabled ? {
+    runner, url: latencyUrl,
+    sampleIntervalMs: config.connectionQuality.sampleIntervalMs,
+    probeTimeoutMs: config.connectionQuality.probeTimeoutMs,
+    maxProbesPerStage: config.connectionQuality.maxProbesPerStage,
+  } : null;
 
   for (const stage of stages) {
     notify(stage);
+    if (qualityEnabled) {
+      const identity = { probeUrl: latencyUrl, probeMethod };
+      if (stage === 'latency') {
+        const collected = await collectQualityIdle(latencyUrl, latencySamples, {
+          runner, signal, timeoutMs: latencyTimeoutMs,
+          probeTimeoutMs: config.connectionQuality.probeTimeoutMs,
+        });
+        measurements.latency = collected.latency;
+        phases.latency = { ...identity, observations: idleQualityObservations(collected) };
+      } else {
+        const measured = stage === 'download' ? await measureAdaptiveDownload(downloadUrl, {
+          ...config.adaptive, signal, timeoutMs: downloadTimeoutMs,
+          builtinCloudflare: actualProvider === 'cloudflare' && config.downloadUrl == null,
+          loadedLatency,
+        }) : await measureAdaptiveUpload(uploadUrl, {
+          ...config.adaptive, signal, timeoutMs: uploadTimeoutMs, loadedLatency,
+        });
+        measurements[stage] = measured.mbps;
+        phases[stage] = { ...identity, observations: measured.loaded, loadEndpoint: categories[stage] };
+      }
+      // A stage can resolve just before cancellation is observed in this
+      // continuation. Do not return a quality result or save history after
+      // that cancellation, even when this was the final selected stage.
+      if (signal?.aborted) throw new NetworkAbortError(stage, signal.reason);
+      continue;
+    }
     if (stage === 'latency') {
       measurements.latency = await measureLatency(latencyUrl, latencySamples, {
         signal,
@@ -97,16 +142,22 @@ export async function speedtest(opts = {}) {
 
   const result = { ...measurements, unit: 'Mbps', provider: actualProvider };
   if (uploadNote && stages.includes('upload')) result._uploadNote = uploadNote;
+  if (qualityEnabled) result.quality = buildQualityResult({ stages, probeEndpoint: categories.probeEndpoint, probeMethod, phases });
 
   if (saveHistory) {
     saveResult(result, historyFile, adaptive ? {
-      mode: 'adaptive', version: 1, provider: actualProvider,
+      mode: 'adaptive', version: qualityEnabled ? 2 : 1, provider: actualProvider,
       durationMs: config.adaptive.durationMs,
       warmupDurationMs: config.adaptive.warmupDurationMs,
       maxDownloadBytes: config.adaptive.maxDownloadBytes,
       maxUploadBytes: config.adaptive.maxUploadBytes,
       maxUploadProbeBytes: Math.min(config.adaptive.maxUploadProbeBytes, config.adaptive.maxUploadBytes),
       latencySamples,
+      ...(qualityEnabled ? { connectionQuality: {
+        version: 1, ...config.connectionQuality, minimumSuccessfulSamples: 3,
+        probeMethod, probeEndpoint: categories.probeEndpoint,
+        pathRelations: { download: result.quality.download.pathRelation, upload: result.quality.upload.pathRelation },
+      } } : {}),
       endpoints: {
         latency: config.latencyUrl != null ? 'custom' : actualProvider,
         download: config.downloadUrl != null ? 'custom' : actualProvider,
@@ -125,6 +176,7 @@ export async function speedtest(opts = {}) {
  * @property {{ avg: number, min: number, max: number, jitter: number }} [latency] - Omitted when not selected
  * @property {string} unit       - Always 'Mbps'
  * @property {string} provider   - Provider used for the test
+ * @property {object} [quality] - Opt-in connection quality v1, HTTP latency in ms; selected phases only
  * @property {string} [_uploadNote] - Note when upload falls back to a different provider
  */
 

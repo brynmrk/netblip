@@ -14,9 +14,20 @@ export const ADAPTIVE_ENV = {
   maxDownloadBytes: 'MAX_DOWNLOAD_BYTES', maxUploadBytes: 'MAX_UPLOAD_BYTES',
   maxUploadProbeBytes: 'MAX_UPLOAD_PROBE_BYTES',
 };
+export const QUALITY_DEFAULTS = Object.freeze({
+  enabled: false, sampleIntervalMs: 250, probeTimeoutMs: 1000, maxProbesPerStage: 32,
+});
+const QUALITY_ENV = {
+  sampleIntervalMs: 'INTERVAL_MS', probeTimeoutMs: 'PROBE_TIMEOUT_MS', maxProbesPerStage: 'MAX_PROBES',
+};
+export function parseQualityInteger(value) {
+  return typeof value === 'string' && /^[0-9]+$/.test(value) && value.trim() === value ? Number(value) : NaN;
+}
+
 export const BUILTIN_DEFAULTS = {
   measurementMode: 'fixed',
   adaptive: ADAPTIVE_DEFAULTS,
+  connectionQuality: QUALITY_DEFAULTS,
   provider:       'cloudflare', // 'cloudflare' | 'fast'
   latencyUrl:     null,         // null = resolved from provider
   downloadUrl:    null,
@@ -95,6 +106,15 @@ function envOverrides() {
     const value = process.env['NETBLIP_ADAPTIVE_' + suffix];
     if (value !== undefined) (out.adaptive ??= {})[key] = value.trim() ? Number(value) : NaN;
   }
+  const enabled = process.env.NETBLIP_QUALITY_ENABLED;
+  if (enabled !== undefined) {
+    (out.connectionQuality ??= {}).enabled = enabled === '1' || enabled === 'true' ? true :
+      enabled === '0' || enabled === 'false' ? false : enabled;
+  }
+  for (const [key, suffix] of Object.entries(QUALITY_ENV)) {
+    const value = process.env['NETBLIP_QUALITY_' + suffix];
+    if (value !== undefined) (out.connectionQuality ??= {})[key] = parseQualityInteger(value);
+  }
   return out;
 }
 
@@ -106,6 +126,28 @@ function validateNumber(name, value, { min, max, integer = false }) {
   if (typeof value !== 'number' || !Number.isFinite(value) ||
     value < min || value > max || (integer && !Number.isInteger(value))) {
     throw new RangeError(`${name} must be ${integer ? 'an integer' : 'a number'} between ${min} and ${max}`);
+  }
+}
+
+function mergeQualityLayer(target, layer) {
+  if (!Object.hasOwn(layer, 'connectionQuality')) return;
+  const quality = layer.connectionQuality;
+  if (!quality || typeof quality !== 'object' ||
+      ![Object.prototype, null].includes(Object.getPrototypeOf(quality))) {
+    throw new TypeError('connectionQuality must be a plain object');
+  }
+  for (const key of Reflect.ownKeys(quality)) {
+    if (!Object.hasOwn(QUALITY_DEFAULTS, key)) throw new TypeError('Unknown connectionQuality option');
+    const value = quality[key];
+    if (key === 'enabled') {
+      if (typeof value !== 'boolean') throw new TypeError('connectionQuality.enabled must be a boolean');
+    } else {
+      validateNumber('connectionQuality.' + key, value, {
+        min: key === 'maxProbesPerStage' ? 1 : 100,
+        max: key === 'maxProbesPerStage' ? 64 : 5000, integer: true,
+      });
+    }
+    target[key] = value;
   }
 }
 
@@ -152,6 +194,9 @@ function validateConfig(config) {
     throw new TypeError('onProgress must be a function');
   }
 
+  // Snapshot enabled stage order before discovery/progress callbacks. Spreading
+  // also exposes sparse entries to the existing validation below.
+  if (config.connectionQuality.enabled && Array.isArray(config.stages)) config.stages = [...config.stages];
   const validStages = ['latency', 'download', 'upload'];
   if (!Array.isArray(config.stages) || config.stages.length === 0 ||
     config.stages.some((stage) => !validStages.includes(stage)) ||
@@ -163,6 +208,9 @@ function validateConfig(config) {
   }
 
   if (!['fixed', 'adaptive'].includes(config.measurementMode)) throw new TypeError('Invalid measurementMode');
+  if (config.connectionQuality.enabled && config.measurementMode !== 'adaptive') {
+    throw new TypeError('connectionQuality requires adaptive measurement mode');
+  }
   for (const [key, value] of Object.entries(config.adaptive)) {
     const min = key === 'durationMs' ? 250 : key === 'warmupDurationMs' ? 0 : 1;
     const max = key.endsWith('DurationMs') || key === 'durationMs' ? 30000 : key === 'maxUploadProbeBytes' ? 8388608 : 104857600;
@@ -189,7 +237,9 @@ export function resolveConfig(runtimeOpts = {}) {
 
   const env = envOverrides();
   const adaptive = { ...ADAPTIVE_DEFAULTS };
+  const connectionQuality = { ...QUALITY_DEFAULTS };
   for (const layer of [fileConfig ?? {}, env, runtimeOpts ?? {}]) {
+    mergeQualityLayer(connectionQuality, layer);
     if (!Object.hasOwn(layer, 'adaptive')) continue;
     const value = layer.adaptive;
     if (!value || typeof value !== 'object' || Array.isArray(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) throw new TypeError('adaptive must be an object');
@@ -204,5 +254,6 @@ export function resolveConfig(runtimeOpts = {}) {
     ...env,
     ...runtimeOpts,
     adaptive,
+    connectionQuality,
   });
 }
