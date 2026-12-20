@@ -1,6 +1,6 @@
 # v0.4.0 connection quality — release readiness (#87)
 
-**Unpublished development candidate.** Last verified registry release is [v0.3.0](https://www.npmjs.com/package/netblip/v/0.3.0), not v0.4.0. This document consolidates accepted evidence and prepares a checklist only. It is not permission to bump, merge a release-preparation PR, tag, publish or alter dist-tags. #87 itself remains open until exact-head review, CI and post-merge acceptance are recorded on the issue.
+**Unpublished v0.4.0 release candidate.** Last verified registry release and pinned published smoke baseline are [v0.3.0](https://www.npmjs.com/package/netblip/v/0.3.0). #87 and #99 are closed; separate maintainer authorization covers release preparation only. Fresh registry metadata could not be obtained on December 20, 2026 (npm DNS EAI_AGAIN; web registry inaccessible); do not merge until the current latest and versions are verified. No tag, publication or dist-tag change is authorized. Historical implementation evidence is distinct from pending release-head evidence.
 
 ## Accepted implementation evidence
 
@@ -17,16 +17,19 @@ Each row links the final issue acceptance record (including CI/packed/audit coun
 | [#84 closed](https://github.com/brynmrk/netblip/issues/84#issuecomment-7879724590) | [#95](https://github.com/brynmrk/netblip/pull/95) | [`36496d61f2e01d0f273990057eb3f94f7850d4ca`](https://github.com/brynmrk/netblip/pull/95/commits/36496d61f2e01d0f273990057eb3f94f7850d4ca) · [Codex](https://github.com/brynmrk/netblip/pull/95#issuecomment-7879667846) | `139f1f0b720bf1ce558c0bc8508079f64e86adf3` | [50575337733](https://github.com/brynmrk/netblip/actions/runs/50575337733) | 1700 |
 | [#85 closed](https://github.com/brynmrk/netblip/issues/85#issuecomment-7879985855) | [#96](https://github.com/brynmrk/netblip/pull/96) | [`5caf1db65a771d0591931a52abf82ecc8b331ab1`](https://github.com/brynmrk/netblip/pull/96/commits/5caf1db65a771d0591931a52abf82ecc8b331ab1) · [Codex](https://github.com/brynmrk/netblip/pull/96#issuecomment-7879869013) | `3e93c3fbb64396199ea161500652486216e2f833` | [50576872017](https://github.com/brynmrk/netblip/actions/runs/50576872017) | 1815 |
 | [#86 closed](https://github.com/brynmrk/netblip/issues/86#issuecomment-7880244186) | [#97](https://github.com/brynmrk/netblip/pull/97) | [`180d543538d8703f74683d8f99f941dcfd27d1b4`](https://github.com/brynmrk/netblip/pull/97/commits/180d543538d8703f74683d8f99f941dcfd27d1b4) · [Codex](https://github.com/brynmrk/netblip/pull/97#issuecomment-7880088616) | `281772a2c0d57656182d47677c85e41c6158761c` | [50578894003](https://github.com/brynmrk/netblip/actions/runs/50578894003) | 1840 |
+| [#87 closed](https://github.com/brynmrk/netblip/issues/87#issuecomment-7880693887) | [#98](https://github.com/brynmrk/netblip/pull/98) | `4b3b4f9f0eb0cac839fb6b157a7f4d44169c656f` · [Codex](https://github.com/brynmrk/netblip/pull/98#issuecomment-7880388818) | `3610abc1020d29b93a613b4a4e59a2fced091486` | [50580430631](https://github.com/brynmrk/netblip/actions/runs/50580430631) | 1840 |
+| [#99 closed](https://github.com/brynmrk/netblip/issues/99#issuecomment-7880674878) | [#100](https://github.com/brynmrk/netblip/pull/100) | `576d05ca268ef83ba9ae793a4ade6144f966267e` · [Codex](https://github.com/brynmrk/netblip/pull/100#issuecomment-7880530144) | `bb1aaf30e3170f52ee6ac9b20c346632826fd0ac` | [50582076193](https://github.com/brynmrk/netblip/actions/runs/50582076193) | 1860 |
 
 Baseline before quality: [PR #77 finalization](https://github.com/brynmrk/netblip/pull/77#issuecomment-7866102969), main `a1591e8d9fe6df5810046978ba0185d222c560ea`, [CI 50481078769](https://github.com/brynmrk/netblip/actions/runs/50481078769), 1060 test executions. Last verified published v0.3.0 source `6cf7d55cdf1c4b1c21fa99e2482291ef52263d6f`, [Trusted Publishing 50479491593](https://github.com/brynmrk/netblip/actions/runs/50479491593); maintainer verified exact package, latest, registry signature and provenance (see [RELEASE.md](../RELEASE.md)). The pinned baseline remains v0.3.0 until a new publication is separately verified; this is not a new registry lookup.
 
-Latest accepted implementation main `281772a2c0d57656182d47677c85e41c6158761c`: [CI 50578894003](https://github.com/brynmrk/netblip/actions/runs/50578894003) and candidate [CI 50577781126](https://github.com/brynmrk/netblip/actions/runs/50577781126), [PR title check](https://github.com/brynmrk/netblip/actions/runs/50577781123), [exact-head Codex](https://github.com/brynmrk/netblip/pull/97#issuecomment-7880088616). All package and lock versions 0.3.0, exports remain package root only, zero external runtime and development dependencies, unchanged release workflow. Latest accepted CI counts:
+#87 candidate [CI 50579903881](https://github.com/brynmrk/netblip/actions/runs/50579903881) and title 50579903816 passed 9/9; post-merge [50580430631](https://github.com/brynmrk/netblip/actions/runs/50580430631) passed 8/8 and 1840 test executions. Latest accepted implementation main `bb1aaf30e3170f52ee6ac9b20c346632826fd0ac`: [CI 50582076193](https://github.com/brynmrk/netblip/actions/runs/50582076193), candidate [CI 50581150193](https://github.com/brynmrk/netblip/actions/runs/50581150193), title check 50581150223, exact-head Codex above. All manifest and lock versions were 0.3.0 at that SHA; root exports, zero external dependencies and release workflows unchanged. The release-preparation diff proposes 0.4.0 in all three manifest/lock fields only, plus documentation. Latest accepted implementation CI counts (not release-head results):
 
 | Gate | Verified count |
 | --- | ---: |
 | Post-merge / candidate required checks | 8 / 9 |
-| Ubuntu 18/22/24 and Windows 18/24 | 368 tests each / 1840 total |
+| Ubuntu 18/22/24 and Windows 18/24 | 372 tests each / 1860 total |
 | Failure/skipped/cancelled/todo | 0 each |
+| New watch scheduler regressions (#99) | 20 |
 | Prior audit/P2 regressions | 180 |
 | New native resource/validator regressions | 25 |
 | Quality watch integrations | 10 |
@@ -41,11 +44,24 @@ Latest accepted implementation main `281772a2c0d57656182d47677c85e41c6158761c`: 
 | Package/LICENSE | passed |
 | Security audits | 2 (zero reported vulnerabilities) |
 
-Audit counts are executions, included within the test total: 10 harness P2, 20 latency audit, 45 scheduler, 30 upload, 25 numerical, 30 integration, 20 history = 180 prior; 25 resource/validator new = 205 combined. Regression gates retain the packed published fixed/adaptive baseline and the candidate fixed/adaptive and quality paths.
+Audit counts are executions, included within the test total: 10 harness P2, 20 latency audit, 45 scheduler, 30 upload, 25 numerical, 30 integration, 20 history = 180 prior; 25 resource/validator and 20 #99 scheduler executions = 225 combined. Regression gates retain the packed published fixed/adaptive baseline and the candidate fixed/adaptive and quality paths.
+
+## #99 measured test optimization
+
+| Environment | #87 baseline test step (s) | #99 candidate step (s) | #99 main step (s) | Main node:test duration (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Ubuntu 18 | 162 | 5 | 5 | 5.191 |
+| Ubuntu 22 | 161 | 5 | 6 | 5.040 |
+| Ubuntu 24 | 162 | 5 | 6 | 5.338 |
+| Windows 18 | 162 | 10 | 6 | 6.097 |
+| Windows 24 | 162 | 7 | 7 | 6.177 |
+| Total | 809 | 32 | 30 | 27.843 |
+
+Measured 779 runner-seconds saved (96.29% reduction); all five main test steps under 15 seconds. Rounded CI steps and runner-reported durations differ; not a billing or guaranteed runtime claim. Original watch assertions, actual subprocesses/loopback transfers, fifth native idle wait and active cancellation retained. No production test flags, global timer changes, dependency, workflow or measurement changes. [Accepted evidence](https://github.com/brynmrk/netblip/issues/99#issuecomment-7880674878).
 
 ## Live and empirical resource evidence
 
-Exact reviewed head `180d543538d8703f74683d8f99f941dcfd27d1b4` (not the squash SHA): [manual datacenter run 50578667748](https://github.com/brynmrk/netblip/actions/runs/50578667748), Node 18 and 24 on Ubuntu x64, each 11/11; residential ARM64 [Node 18](https://github.com/brynmrk/netblip/issues/86#issuecomment-7880123915) and [Node 24](https://github.com/brynmrk/netblip/issues/86#issuecomment-7880098693), each 11/11 user-supplied terminal records. Total 44/44 live/injected/native cases, none failed/inconclusive. See [live validation](./QUALITY_LIVE_VALIDATION.md) for exact settings, timing, resource snapshots, and limitations. Candidate live tests were explicit and budgeted; regular CI is deterministic/loopback plus existing package/registry gates. No additional live run claimed on the squash commit.
+Exact reviewed head `180d543538d8703f74683d8f99f941dcfd27d1b4` (not the squash SHA): [manual datacenter run 50578667748](https://github.com/brynmrk/netblip/actions/runs/50578667748), Node 18 and 24 on Ubuntu x64, each 11/11; residential ARM64 [Node 18](https://github.com/brynmrk/netblip/issues/86#issuecomment-7880123915) and [Node 24](https://github.com/brynmrk/netblip/issues/86#issuecomment-7880098693), each 11/11 user-supplied terminal records. Total 44/44 live/injected/native cases, none failed/inconclusive. See [live validation](./QUALITY_LIVE_VALIDATION.md) for exact settings, timing, resource snapshots, and limitations. Candidate live tests were explicit and budgeted; regular CI is deterministic/loopback plus existing package/registry gates. No additional live run claimed on the squash commit or #98/#99. The release-preparation change is manifest/docs-only; #98 was documentation and #99 internal watch scheduling/test changes, not provider or measurement changes. Existing bounded live evidence is retained with its original SHA; fresh live validation is not claimed. Reassess if the release diff or review reveals runtime/provider changes.
 
 All actual Fast selection, strict 206, forced fallback, one-byte short-load, injected loaded failures, provider timeout, cancellation/no-history and native checks passed. Loaded download samples were insufficient in these bounded live runs; not a product error. Quality adds probe overhead, which may affect results; no saturated-link, loss, letter-grade, universal bufferbloat or accuracy claim. No new unresolved provider failure observed; earlier Fast discovery timeout root cause remains unknown. Resource snapshots do not prove absence of leaks; idle fetch pools can retain sockets and memory varies with runtime/GC. Node 18/24 observed native hard deadlines remained comparable; precise boundaries covered by deterministic regressions.
 
@@ -61,15 +77,17 @@ All actual Fast selection, strict 206, forced fallback, one-byte short-load, inj
 
 - [x] #78–86 closed and exact evidence consolidated above.
 - [x] Documentation reconciled with accepted implementation; release actions deliberately excluded.
-- [ ] Exact-head #87 PR review and all required CI (including package and baseline) verified; record evidence on #87.
-- [ ] Authorized squash merge, exact resulting main CI verified; record acceptance and close #87. GitHub issue state is authoritative; the checked implementation evidence above does not imply #87 closure.
+- [x] Exact-head #87 PR review and all required CI verified; [accepted evidence](https://github.com/brynmrk/netblip/issues/87#issuecomment-7880693887).
+- [x] Authorized squash merge, exact resulting main CI verified; #87 closed. #99 also closed with superseding deterministic CI evidence.
 
-## Separate release preparation — not authorized by #87
+## Separate release preparation — authorized, merge/publication pending
 
-All boxes below are intentionally unchecked. Repeat relevant checks at the actual release commit; historical evidence does not automatically satisfy a new release gate.
+Repeat relevant checks at the actual release commit; historical evidence does not satisfy a new release gate. Preparation approval is separate from merge and publication.
 
-- [ ] Obtain explicit maintainer approval to prepare v0.4.0 only after #87 accepted. Confirm current npm latest/versions and intended stable version; fail closed on unavailable or invalid metadata.
-- [ ] Open a separate release-preparation PR: synchronize manifest and both lock versions, update version-specific README/roadmap/changelog and release notes, review package contents. Keep the published v0.3.0 baseline pinned.
+- [x] Obtain explicit maintainer approval to prepare v0.4.0 after #87 accepted.
+- [ ] Confirm current npm latest/versions (`npm view netblip versions dist-tags --json --registry=https://registry.npmjs.org`), verify latest is 0.3.0 and 0.4.0 absent; fail closed on unavailable, invalid or unexpected metadata. Fresh lookup blocked; do not merge until resolved.
+- [x] Prepare separate release change: synchronize manifest and both lock versions, update README/roadmap/changelog and release notes. Published baseline stays 0.3.0.
+- [ ] Review actual packed contents on release head.
 - [ ] Obtain exact-head clean review and all required CI; verify candidate fixed/adaptive/quality CLI/API/help, both audits, license, Windows cleanup and watch; obtain separate merge authorization.
 - [ ] Verify exact merged main CI, clean working tree, matching package/lock versions, expected export and package contents, no unintended dependencies; assess whether changes since live-tested SHA require fresh bounded live evidence.
 - [ ] Obtain separate explicit publication approval. Preflight confirms intended stable release not already published, newer than registry latest and tag absent or correct; verify tag/source commit and stable non-draft non-prerelease GitHub release. Creating/publishing a GitHub release triggers Trusted Publishing; do not do it during readiness.
@@ -77,4 +95,4 @@ All boxes below are intentionally unchecked. Repeat relevant checks at the actua
 - [ ] Independently verify registry exact version and latest, provenance/attestations matching source repo, workflow, release commit and tag; record signature and Sigstore evidence. Install exact published version in clean consumer with current npm, run npm audit signatures and bounded local CLI/API checks (fixed/adaptive/quality as applicable); verify help, license, imports and package contents.
 - [ ] Only after independent publication/consumer verification, open separate baseline-update/finalization PR and record release evidence; verify CI/review/post-merge, reconcile roadmap/milestone status.
 
-See [RELEASE.md](../RELEASE.md) for the existing stable-only workflow policy. None of the future steps above is executed by this document.
+See [RELEASE.md](../RELEASE.md) for the existing stable-only workflow policy. Unchecked gates remain blocking; no publication steps have been executed by this change.
