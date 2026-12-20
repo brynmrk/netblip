@@ -11,8 +11,8 @@ This file is the canonical, easy-to-find roadmap. It is linked near the top of t
 | **v0.2.2** | Correctness and release automation | Timeouts/cancellation, input validation, CLI configuration/history, safe CDN probes, npm Trusted Publishing | ✅ Released |
 | **v0.2.3** | Reliability & compatibility | [#1](https://github.com/brynmrk/netblip/issues/1) Node.js 18 + selective tests; [#9](https://github.com/brynmrk/netblip/issues/9) Fast.com token recovery and provider fallback; [#40](https://github.com/brynmrk/netblip/issues/40) MIT license and packaging | ✅ Released |
 | **v0.3.0** | **Measurement Engine Improvements** | Adaptive-duration download/upload measurements, optional warmup, sample aggregation, deterministic tests against simulated networks | ✅ Released and verified |
-| **v0.4.0** | Connection quality | Latency-under-load, jitter and bufferbloat signals with clear definitions and caveats | ✅ Released and independently verified; baseline finalization pending CI/review |
-| **v0.5.0** | Library and developer experience | Published TypeScript declarations, typed API surface, stable configuration examples | 📋 Planned |
+| **v0.4.0** | Connection quality | Latency-under-load, jitter and bufferbloat signals with clear definitions and caveats | ✅ Released, independently verified and finalized ([#102 acceptance](https://github.com/brynmrk/netblip/pull/102#issuecomment-7883551581)) |
+| **v0.5.0** | Library and developer experience | Published TypeScript declarations, typed API surface, stable configuration examples | 📋 [Tracking #103](https://github.com/brynmrk/netblip/issues/103) |
 | **v1.0.0** | Production-readiness | Documented API guarantees, compatibility policy, CI coverage, release and upgrade guidance | 📋 Planned |
 
 ## Completed security and engineering baseline (included in v0.3.0)
@@ -103,3 +103,7 @@ Published December 20, 2026 from commit `6fbab4c2d7ab83ef2d6419627e97a42f4426ecb
 - [npm package](https://www.npmjs.com/package/netblip) — the latest published installable version.
 
 **Update this file when a milestone's scope or status changes.** Don't treat a merged PR as an npm release until publishing succeeds.
+
+## v0.5.0 — Library and developer experience
+
+[Tracker #103](https://github.com/brynmrk/netblip/issues/103) sequences #104–110. [Proposed public API and TypeScript compatibility contract](./docs/TYPESCRIPT_CONTRACT.md) is the first review gate; no declaration implementation until accepted. [Final v0.4.0 baseline acceptance](https://github.com/brynmrk/netblip/pull/102#issuecomment-7883551581) and [CI 50603061121](https://github.com/brynmrk/netblip/actions/runs/50603061121) supersede the historical pending finalization snapshot. Retain version and published baseline 0.4.0, ESM runtime, zero runtime dependencies and all regression gates. Separate release approval required.
