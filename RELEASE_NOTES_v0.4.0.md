@@ -12,7 +12,7 @@
 ## Try the candidate from a source checkout
 
 ```bash
-node bin/cli.js --adaptive --quality
+node bin/cli.js --adaptive --connection-quality --duration-ms 1500 --max-download-bytes 2097152 --max-upload-bytes 2097152
 ```
 
 ```js
