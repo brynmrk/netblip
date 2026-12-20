@@ -4,7 +4,7 @@ import { getHistoryPath, selectHistoryCohort, watchHistorySummary } from '../src
 import { PROVIDERS } from '../src/providers.js';
 import { resolveConfig, parseQualityInteger } from '../src/config.js';
 import { formatQuality, formatQualityTrends } from '../src/quality-output.js';
-import { isQualityHistory } from '../src/quality-history.js';
+import { isQualityHistory, meanHistoryValues } from '../src/quality-history.js';
 import { existsSync, writeFileSync } from 'fs';
 
 const args = process.argv.slice(2);
@@ -254,9 +254,16 @@ if (flags.watch) {
         const history = loadHistory(historyPath);
         if (history.length >= 5) {
           const { recent, excluded, trends } = watchHistorySummary(history);
-          const avgDown = (recent.reduce((s, e) => s + e.download, 0) / recent.length).toFixed(1);
-          const avgUp   = (recent.reduce((s, e) => s + e.upload, 0)   / recent.length).toFixed(1);
-          const avgLat  = Math.round(recent.reduce((s, e) => s + e.latency.avg, 0) / recent.length);
+          // A malformed or externally replaced history file must not turn a
+          // completed measurement into a watch error.
+          if (!trends) {
+            console.log('  No complete comparable history measurements.');
+            return result;
+          }
+          const qualityBearing = isQualityHistory(recent.at(-1));
+          const avgDown = (qualityBearing ? meanHistoryValues(recent.map(e => e.download)) : recent.reduce((s, e) => s + e.download, 0) / recent.length).toFixed(1);
+          const avgUp   = (qualityBearing ? meanHistoryValues(recent.map(e => e.upload)) : recent.reduce((s, e) => s + e.upload, 0) / recent.length).toFixed(1);
+          const avgLat  = Math.round(qualityBearing ? meanHistoryValues(recent.map(e => e.latency.avg)) : recent.reduce((s, e) => s + e.latency.avg, 0) / recent.length);
           if (history.some(e => e?.methodology?.mode === 'adaptive' || isQualityHistory(e))) {
             const latest = recent.at(-1);
             const label = isQualityHistory(latest) ? (trends.quality ? 'adaptive + quality' : 'quality (unrecognized metadata)') : (latest.methodology?.mode ?? 'fixed');

@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { computeTrends, selectHistoryCohort, watchHistorySummary, loadHistory } from '../src/history.js'
 import { formatQualityTrends } from '../src/quality-output.js'
+import { aggregateQualityHistory } from '../src/quality-history.js'
 
 function phase(avgMs = 10, successful = 3) {
 	return { status: 'ok', attempted: successful, successful, failed: 0, discarded: 0,
@@ -325,4 +326,54 @@ test('history CLI prints validated quality counts and excludes incompatible runs
 		const incomplete = await exec(process.execPath, [cli, '--history'], { env, timeout: 5000 })
 		assert.match(incomplete.stdout, /No complete comparable history measurements/)
 	} finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('quality-bearing history keeps accompanying throughput and latency trends finite', () => {
+	const maximum = Number.MAX_VALUE
+	const rows = [entry(maximum, maximum, maximum), entry(maximum, maximum, maximum)]
+	for (const row of rows) row.download = row.upload = maximum
+	const trends = computeTrends(rows)
+	for (const stage of ['download', 'upload', 'latency']) {
+		assert.equal(trends[stage].avg, maximum)
+		assert.equal(trends[stage].min, maximum)
+		assert.equal(trends[stage].max, maximum)
+		assert.equal(trends[stage].trend, 'stable')
+	}
+	assert.equal(trends.quality.idle.avgMs, maximum)
+	assert.deepEqual(JSON.parse(JSON.stringify(trends)), trends)
+	// Unknown quality methodology still isolates a single complete row.
+	rows[1].methodology.version = 3
+	const unknown = computeTrends(rows)
+	assert.equal(unknown.download.avg, maximum)
+	assert.equal(unknown.quality, undefined)
+})
+
+test('quality singleton aggregate counts the latest row only even with repeated references', () => {
+	for (const factory of [custom, fast]) {
+		const row = factory()
+		const q = aggregateQualityHistory([row, row])
+		assert.equal(q.idle.count, 1)
+		assert.equal(q.download.deltaCount, 1)
+	}
+})
+
+test('quality history rounded signed delta does not display a positive sign on zero', () => {
+	const first = entry(10, 10, 10)
+	const latest = entry(10, 10.01, 9.99)
+	// Three runs with signed deltas of +0.01, 0 and 0 (and vice versa).
+	latest.quality.download.latencyIncreaseMs = 0.01
+	latest.quality.upload.latencyIncreaseMs = -0.01
+	const result = computeTrends([first, entry(10, 10, 10), latest])
+	assert.equal(result.quality.download.deltaCount, 3)
+	assert.ok(result.quality.download.latencyIncreaseMs > 0)
+	assert.ok(result.quality.upload.latencyIncreaseMs < 0)
+	const output = formatQualityTrends(result.quality, result.count)
+	assert.equal((output.match(/Latency increase: 0 ms/g) ?? []).length, 2)
+	assert.doesNotMatch(output, /Latency increase: [+-]0 ms/)
+})
+
+test('watch history summary returns an empty window for malformed containers', () => {
+	for (const value of [null, undefined, {}, 'bad', 42]) {
+		assert.deepEqual(watchHistorySummary(value), { recent: [], excluded: 0, trends: null })
+	}
 })

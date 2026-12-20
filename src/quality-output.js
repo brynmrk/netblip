@@ -28,7 +28,8 @@ export function formatQuality(quality) {
 export function formatQualityTrends(quality, total) {
 	const lines = ['  Connection quality — equal-run means (HTTP ' +
 		(quality.probeMethod === 'range' ? 'one-byte range' : 'HEAD') + '; probe: ' + quality.probeEndpoint + ')']
-	function ms(value) { return Number(value.toFixed(2)) + ' ms' }
+	function rounded(value) { return Number(value.toFixed(2)) }
+	function ms(value) { return rounded(value) + ' ms' }
 	for (const [stage, label] of [['idle', 'Idle'], ['download', 'Download-loaded'], ['upload', 'Upload-loaded']]) {
 		const summary = quality[stage]
 		lines.push('    ' + label + ': ' + summary.count + '/' + total + ' valid runs')
@@ -39,7 +40,7 @@ export function formatQualityTrends(quality, total) {
 		if (stage !== 'idle') {
 			lines.push('      Load: ' + summary.loadEndpoint + ' (' + summary.pathRelation + ')')
 			lines.push('      Latency increase: ' + (summary.deltaCount ?
-				(summary.latencyIncreaseMs > 0 ? '+' : '') + ms(summary.latencyIncreaseMs) : 'unavailable') +
+				(rounded(summary.latencyIncreaseMs) > 0 ? '+' : '') + ms(summary.latencyIncreaseMs) : 'unavailable') +
 				' (' + summary.deltaCount + '/' + total + ' valid runs)')
 		}
 	}

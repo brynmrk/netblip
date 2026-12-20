@@ -100,7 +100,7 @@ function validDelta(idle, loaded) {
 	return Math.abs(loaded.latencyIncreaseMs - (loaded.avgMs - idle.avgMs)) <= 0.02 + 1e-12
 }
 
-function mean(values) {
+export function meanHistoryValues(values) {
 	if (!values.length) return null
 	let lower = Infinity, upper = -Infinity, sum = 0
 	for (const value of values) {
@@ -124,9 +124,9 @@ export function aggregateQualityHistory(entries) {
 	const key = qualityHistoryKey(entries.at(-1))
 	const phases = Object.fromEntries(stages.map(stage => [stage, []]))
 	const deltas = { download: [], upload: [] }
-	for (const entry of entries) {
+	for (const entry of key === null ? [entries.at(-1)] : entries) {
 		const m = qualityHistoryMetadata(entry)
-		if (!m || (key === null ? entry !== entries.at(-1) : qualityHistoryKey(entry) !== key)) continue
+		if (!m || (key !== null && qualityHistoryKey(entry) !== key)) continue
 		const valid = {}
 		for (const stage of stages) {
 			const summary = entry.quality[stage]
@@ -144,10 +144,10 @@ export function aggregateQualityHistory(entries) {
 	for (const stage of stages) {
 		const summaries = phases[stage]
 		result[stage] = { count: summaries.length,
-			...Object.fromEntries(fields.map(key => [key, mean(summaries.map(summary => summary[key]))])) }
+			...Object.fromEntries(fields.map(key => [key, meanHistoryValues(summaries.map(summary => summary[key]))])) }
 		if (stage !== 'idle') Object.assign(result[stage], {
 			loadEndpoint: latest.endpoints[stage], pathRelation: latest.connectionQuality.pathRelations[stage],
-			deltaCount: deltas[stage].length, latencyIncreaseMs: mean(deltas[stage]),
+			deltaCount: deltas[stage].length, latencyIncreaseMs: meanHistoryValues(deltas[stage]),
 		})
 	}
 	return result
