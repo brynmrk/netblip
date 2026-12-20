@@ -96,6 +96,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install pinned measurement type fixture
+        run: npm ci --prefix tests/types --ignore-scripts --no-audit
+      - name: Check measurement declarations (TypeScript 5.9.3)
+        run: npm run check --prefix tests/types
+      - name: Audit isolated type fixture
+        run: npm audit --prefix tests/types --audit-level=high
       - name: Pack and verify license
         shell: bash
         run: |
