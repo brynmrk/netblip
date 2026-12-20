@@ -119,9 +119,21 @@ async function prepare() {
 	const v = await tsc(['--version'], workspace)
 	assert.equal(v.stdout.trim(), 'Version ' + version)
 	console.log(v.stdout.trim())
+	// Candidate identity follows the reviewed checkout, not the fixed
+	// published baseline in packed-consumer.mjs. A future authorized version
+	// bump must pass the same checks without changing the baseline.
+	const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+	const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'))
+	assert.equal(manifest.name, 'netblip')
+	assert.match(manifest.version, /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/)
+	assert.equal(lock.name, manifest.name)
+	assert.equal(lock.packages[''].name, manifest.name)
+	assert.equal(lock.version, manifest.version)
+	assert.equal(lock.packages[''].version, manifest.version)
 	const pack = await npm(['pack', '--json', '--ignore-scripts', '--pack-destination', workspace], root)
 	const [archive] = JSON.parse(pack.stdout)
-	assert.equal(archive.version, '0.4.0')
+	assert.equal(archive.name, manifest.name)
+	assert.equal(archive.version, manifest.version)
 	assert.ok(archive.files.some(file => file.path === 'src/index.d.ts'))
 	assert.ok(archive.files.some(file => file.path === 'src/measurement-types.d.ts'))
 	assert.ok(!archive.files.some(file => /^(tests|scripts|node_modules|\.github)\//.test(file.path)))
@@ -133,6 +145,8 @@ async function prepare() {
 		await npm(['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', tarball], directory)
 		const installed = join(directory, 'node_modules', 'netblip')
 		const pkg = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
+		assert.equal(pkg.name, manifest.name)
+		assert.equal(pkg.version, manifest.version)
 		assert.equal(pkg.types, './src/index.d.ts')
 		assert.deepEqual(Object.keys(pkg.exports['.']), ['types', 'default'])
 		assert.deepEqual(pkg.exports, { '.': { types: './src/index.d.ts', default: './src/index.js' } })
@@ -217,6 +231,7 @@ async function prepare() {
 			}
 		}
 	}
+	console.log('Packed candidate identity matches checkout manifest, lock and installed consumers (' + manifest.name + '@' + manifest.version + ')')
 	console.log('Packed TypeScript preparation passed (' + version + ')')
 }
 async function smoke(major) {
