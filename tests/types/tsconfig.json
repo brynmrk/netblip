@@ -16,6 +16,7 @@
 		"resolvePackageJsonExports": true
 	},
 	"files": [
-		"measurement-cases.ts"
+		"measurement-cases.ts",
+		"history-cases.ts"
 	]
 }

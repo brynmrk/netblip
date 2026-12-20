@@ -1,5 +1,5 @@
-// Compile-only fixtures for the measurement declaration, not a runtime import.
-// The root declaration and packed-consumer resolution are later issues.
+// Compile-only measurement fixtures through the completed root declaration.
+// Installed packed-consumer resolution remains a later issue.
 import type {
 	AbortSignalLike, AdaptiveOptions, ConnectionQualityOptions,
 	ConnectionQualityResult, DeltaStatus, ErrorStage, IdleQualityPhase,
@@ -9,7 +9,7 @@ import type {
 	ProbeMethod, ProgressEvent, Provider, QualityCounts, QualityMetrics,
 	QualityPhase, QualityStatus, SpeedtestOptions, SpeedtestResult,
 	speedtest as declaredSpeedtest,
-} from '../../src/measurement-types.js'
+} from '../../src/index.js'
 
 declare const speedtest: typeof declaredSpeedtest
 
