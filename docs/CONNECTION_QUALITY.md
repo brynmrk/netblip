@@ -36,6 +36,43 @@ Merge per field: built-ins < selected JSON file < environment < runtime/CLI. Eve
 
 Enabled results retain the existing throughput/latency fields and add quality version 1, unit ms, observer category and method, selected idle/download/upload summaries. Counts include attempted, successful, failed, discarded. At least three successes are required for metrics; otherwise they are null with insufficient, failed or unsupported status. Loaded phases report loadEndpoint, pathRelation, latencyIncreaseMs and deltaStatus. Deltas are signed differences of unrounded means only with comparable earlier same-run idle observations. The exact effective latency URL is shared by all probe stages and never exposed in quality output. See [the approved contract](./CONNECTION_QUALITY_CONTRACT.md) for exact schema and bounds.
 
+## Typed result handling (unreleased v0.5.0 candidate)
+
+Published v0.4.0 has the same JavaScript quality API but ships no declarations. For the typed candidate, follow [local packed installation and TypeScript setup](./TYPESCRIPT_USAGE.md). The typed result has optional quality and selected-phase properties; `status: 'ok'` narrows the six metrics to numbers, while `deltaStatus: 'ok'` independently narrows the signed delta. Missing phase means not returned; non-ok metrics are null, not zero.
+
+<!-- typed-example: quality -->
+```ts
+import { speedtest } from 'netblip'
+import type { SpeedtestOptions } from 'netblip'
+
+const options = {
+	measurementMode: 'adaptive',
+	adaptive: {
+		durationMs: 1500,
+		maxDownloadBytes: 2097152,
+		maxUploadBytes: 2097152,
+		maxUploadProbeBytes: 262144,
+	},
+	stages: ['latency', 'download', 'upload'],
+	latencySamples: 5,
+	connectionQuality: { enabled: true, maxProbesPerStage: 8 },
+	saveHistory: false,
+} satisfies SpeedtestOptions
+
+const result = await speedtest(options)
+const loaded = result.quality?.download
+if (loaded?.status === 'ok') {
+	console.log('Download-loaded p95 (ms)', loaded.p95Ms)
+}
+if (loaded?.deltaStatus === 'ok') {
+	console.log('Signed increase (ms)', loaded.latencyIncreaseMs)
+} else if (loaded !== undefined) {
+	console.log('Delta unavailable:', loaded.deltaStatus)
+}
+```
+
+The idle phase can be ok or insufficient; all-failed idle rejects. Loaded phases can be ok, insufficient, failed or unsupported. Do not infer a comparable path from a provider label or a non-null delta alone. See the measurement caveats below. For saved records, validate raw history before computing trends; the optional quality aggregate has nullable means and counts, not per-run status/deltaStatus fields.
+
 ## Reading a result
 
 HTTP elapsed probe latency includes client scheduling, connection pool waiting, DNS/TCP/TLS as needed and server timing. HEAD accepts 2xx headers; Netflix CDN range GET requires strict 206 metadata, one identity byte and EOF. The same effective latency URL and method are used for all selected phases; signed URL identity is never exposed in the result. No retries or redirects in quality probes. Fast upload uses Cloudflare unless overridden, so a Netflix observer during Cloudflare load is marked different-provider. Same-provider is a category, not a guarantee of the same server/route; a custom path is custom-or-unknown. HTTP latency is not ICMP, packet loss, one-way delay, link saturation or a universal bufferbloat score.

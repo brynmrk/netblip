@@ -16,8 +16,18 @@
   "provider": "cloudflare",
   "latencySamples": 5,
   "uploadSizeMB": 10,
-  "// provider": "Set to 'cloudflare' (default) or 'fast' (Netflix fast.com)",
-  "// latencyUrl": "Override provider latency URL (optional)",
-  "// downloadUrl": "Override provider download URL (optional)",
-  "// uploadUrl": "Override provider upload URL (optional)"
+  "latencyUrl": null,
+  "downloadUrl": null,
+  "uploadUrl": null,
+  "stages": [
+    "latency",
+    "download",
+    "upload"
+  ],
+  "providerTimeoutMs": 15000,
+  "latencyTimeoutMs": 15000,
+  "downloadTimeoutMs": 60000,
+  "uploadTimeoutMs": 60000,
+  "saveHistory": false,
+  "historyFile": null
 }

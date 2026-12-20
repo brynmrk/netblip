@@ -5,7 +5,7 @@ import { cp, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/pr
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { join, resolve, basename } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const exec = promisify(execFile)
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -62,6 +62,45 @@ async function installTool(directory, destination) {
 	const audit = await npm(['audit', '--audit-level=high', '--registry=https://registry.npmjs.org'], destination)
 	console.log(audit.stdout.trim())
 }
+// The Markdown fences are the source of truth: no duplicate hand-maintained
+// TypeScript copies that could drift from the published examples.
+const docExamples = [
+	['README.md', 'fixed'],
+	['docs/TYPESCRIPT_USAGE.md', 'adaptive'],
+	['docs/TYPESCRIPT_USAGE.md', 'cancellation'],
+	['docs/TYPESCRIPT_USAGE.md', 'history'],
+	['docs/CONNECTION_QUALITY.md', 'quality'],
+]
+async function documentationSources(directory) {
+	const sources = []
+	for (const [path, name] of docExamples) {
+		const markdown = (await readFile(join(root, path), 'utf8')).replaceAll('\r\n', '\n')
+		const marker = '<!-- typed-example: ' + name + ' -->\n```ts\n'
+		const parts = markdown.split(marker)
+		assert.equal(parts.length, 2, 'Missing or duplicate documented example: ' + name)
+		const end = parts[1].indexOf('\n```\n')
+		assert.ok(end > 0, 'Unclosed documented example: ' + name)
+		const body = parts[1].slice(0, end)
+		assert.match(body, /from 'netblip'/)
+		const file = 'docs-' + name + '.ts'
+		await writeFile(join(directory, file), body + '\n')
+		sources.push(file)
+	}
+	const config = JSON.parse(await readFile(join(directory, 'node_modules', 'netblip', 'netblip.config.example.json'), 'utf8'))
+	const file = 'docs-config.ts'
+	await writeFile(join(directory, file), "import type { NetblipConfig } from 'netblip'\nexport const config = " + JSON.stringify(config, null, '\t') + " satisfies NetblipConfig\n")
+	return [...sources, file]
+}
+async function validateExampleConfig(installed) {
+	const configPath = join(installed, 'netblip.config.example.json')
+	assert.deepEqual(await readFile(configPath), await readFile(join(root, 'netblip.config.example.json')))
+	// Test-only absolute file URL of the actual installed internal validator,
+	// never a public deep import. No measurement or provider requests.
+	const validator = pathToFileURL(join(installed, 'src', 'config.js')).href
+	const code = "import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs'; import { BUILTIN_DEFAULTS, resolveConfig } from " + JSON.stringify(validator) + "; process.env.NETBLIP_CONFIG = process.argv[1]; const config = JSON.parse(readFileSync(process.argv[1], 'utf8')); assert.deepEqual(config, BUILTIN_DEFAULTS); assert.deepEqual(resolveConfig(), config);"
+	await run(process.execPath, ['--input-type=module', '-e', code, configPath], workspace)
+	console.log('Installed example JSON matches runtime defaults and validator (' + version + ')')
+}
 async function prepare() {
 	assert.equal(process.versions.node.split('.')[0], '24', 'Compiler host must be Node 24')
 	// Create only a new directory; never recursively delete an existing input.
@@ -117,6 +156,7 @@ async function prepare() {
 	}
 	const bare = join(workspace, 'consumer-bare')
 	const installed = await setupConsumer(bare)
+	await validateExampleConfig(installed)
 	// Preserve every accepted #105/#106 assertion and negative case, replacing
 	// only the relative module specifier (including typeof import expressions).
 	for (const file of ['measurement-cases.ts', 'history-cases.ts']) {
@@ -168,8 +208,10 @@ async function prepare() {
 		// dependencies of the package or the no-ambient fixture.
 		for (const name of ['@types', 'undici-types']) await cp(join(typesTool, 'node_modules', name), join(directory, 'node_modules', name), { recursive: true })
 		for (const file of ['native-signal.ts', 'runtime.ts']) await cp(join(fixtures, 'packed', file), join(directory, file))
+		const docs = await documentationSources(directory)
 		for (const [module, resolution] of pairs) {
 			await check(directory, 'Node ' + major + ' signal', module, resolution, ['native-signal.ts', 'runtime.ts'], ['node'])
+			await check(directory, 'docs Node ' + major, module, resolution, docs, ['node'])
 			if (resolution !== 'Bundler') {
 				await check(directory, 'Node ' + major + ' emit', module, resolution, ['runtime.ts'], ['node'], { noEmit: false, noEmitOnError: true, outDir: 'emit-' + resolution })
 			}
