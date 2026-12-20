@@ -43,4 +43,4 @@ The typed matrix extracts five marked Markdown fences directly from README.md, d
 
 ## Release candidate identity (#110)
 
-The candidate archive and all three isolated consumers must match the checkout manifest name/version and both root lock version fields. The candidate is not pinned to the published version: a separately approved stable version bump must pass without moving the independent published v0.4.0 runtime smoke baseline. Current CI still tests 0.4.0; the future version is not simulated or published by this audit.
+The candidate archive and all three isolated consumers must match the checkout manifest name/version and both root lock version fields. The candidate is not pinned to the published version: a separately approved stable version bump must pass without moving the independent published v0.4.0 runtime smoke baseline. The readiness audit tested 0.4.0. The separately authorized release-preparation candidate is 0.5.0 and must pass the same full matrix, with all four candidate identity markers reporting netblip@0.5.0; no publication or baseline advancement is implied.

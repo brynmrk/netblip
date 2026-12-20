@@ -36,9 +36,9 @@ Merge per field: built-ins < selected JSON file < environment < runtime/CLI. Eve
 
 Enabled results retain the existing throughput/latency fields and add quality version 1, unit ms, observer category and method, selected idle/download/upload summaries. Counts include attempted, successful, failed, discarded. At least three successes are required for metrics; otherwise they are null with insufficient, failed or unsupported status. Loaded phases report loadEndpoint, pathRelation, latencyIncreaseMs and deltaStatus. Deltas are signed differences of unrounded means only with comparable earlier same-run idle observations. The exact effective latency URL is shared by all probe stages and never exposed in quality output. See [the approved contract](./CONNECTION_QUALITY_CONTRACT.md) for exact schema and bounds.
 
-## Typed result handling (unreleased v0.5.0 candidate)
+## Typed result handling (v0.5.0)
 
-Published v0.4.0 has the same JavaScript quality API but ships no declarations. For the typed candidate, follow [local packed installation and TypeScript setup](./TYPESCRIPT_USAGE.md). The typed result has optional quality and selected-phase properties; `status: 'ok'` narrows the six metrics to numbers, while `deltaStatus: 'ok'` independently narrows the signed delta. Missing phase means not returned; non-ok metrics are null, not zero.
+Published v0.4.0 has the same JavaScript quality API but ships no declarations. For v0.5.0, follow [local packed installation and TypeScript setup](./TYPESCRIPT_USAGE.md) until registry publication is independently verified. The typed result has optional quality and selected-phase properties; `status: 'ok'` narrows the six metrics to numbers, while `deltaStatus: 'ok'` independently narrows the signed delta. Missing phase means not returned; non-ok metrics are null, not zero.
 
 <!-- typed-example: quality -->
 ```ts

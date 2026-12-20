@@ -2,11 +2,11 @@
 
 > A lightweight Node.js CLI and library for measuring internet download speed, upload speed, and HTTP latency.
 
-**Roadmap & release milestones:** [ROADMAP.md](./ROADMAP.md) · [Changelog](./CHANGELOG.md) · [v0.3.0 release notes](./RELEASE_NOTES_v0.3.0.md) · [v0.4.0 release notes](https://github.com/brynmrk/netblip/blob/main/RELEASE_NOTES_v0.4.0.md).
+**Roadmap & release milestones:** [ROADMAP.md](./ROADMAP.md) · [Changelog](./CHANGELOG.md) · [v0.3.0 release notes](./RELEASE_NOTES_v0.3.0.md) · [v0.4.0 release notes](https://github.com/brynmrk/netblip/blob/main/RELEASE_NOTES_v0.4.0.md) · [v0.5.0 release notes](https://github.com/brynmrk/netblip/blob/main/RELEASE_NOTES_v0.5.0.md).
 
-**Zero runtime dependencies.** v0.4.0 also has zero external development dependencies. No API key or account is required for the built-in measurement providers. NetBlip makes requests to those providers; they can observe normal request information such as your IP address. NetBlip does not include a separate analytics/telemetry service.
+**Zero runtime dependencies.** v0.5.0 also has zero root development dependencies; pinned compiler tooling lives in isolated test fixtures. No API key or account is required for the built-in measurement providers. NetBlip makes requests to those providers; they can observe normal request information such as your IP address. NetBlip does not include a separate analytics/telemetry service.
 
-**Version guide:** [v0.4.0](https://www.npmjs.com/package/netblip/v/0.4.0) is published and supports opt-in adaptive connection quality, but does not include first-party TypeScript declarations. The unreleased v0.5.0 candidate on main adds declarations; its package version is intentionally still 0.4.0 until release approval. [v0.3.0](https://www.npmjs.com/package/netblip/v/0.3.0) supports adaptive measurements without quality; v0.2.3 supports fixed measurements only.
+**Version guide:** [v0.4.0](https://www.npmjs.com/package/netblip/v/0.4.0) is published and supports opt-in adaptive connection quality, but does not include first-party TypeScript declarations. v0.5.0 introduces first-party TypeScript declarations and stable configuration examples without changing the JavaScript engine. This versioned candidate awaits separate merge and publication approval; the last independently verified registry release is v0.4.0. [v0.3.0](https://www.npmjs.com/package/netblip/v/0.3.0) supports adaptive measurements without quality; v0.2.3 supports fixed measurements only.
 
 **Connection quality:** [Opt-in connection quality](https://github.com/brynmrk/netblip/blob/main/docs/CONNECTION_QUALITY.md) documents the adaptive HTTP latency summaries and CLI/API settings. v0.4.0 is published and independently verified; see [release-readiness evidence](https://github.com/brynmrk/netblip/blob/main/docs/QUALITY_RELEASE_READINESS.md) and [publication acceptance](https://github.com/brynmrk/netblip/pull/101#issuecomment-7881173707).
 
@@ -115,9 +115,9 @@ console.log(result)
 
 Numbers are examples. `download` and `upload` are in Mbps; latency values are in milliseconds. Use the `stages` option to select individual measurements; `saveHistory` is a configuration option, not an exported function.
 
-### TypeScript (unreleased v0.5.0 candidate)
+### TypeScript (v0.5.0)
 
-Published v0.4.0 remains JavaScript-only as shipped; the declarations below are available from a locally packed checkout, not from `npm install netblip@0.4.0`. Use native ESM, a consumer with `"type": "module"`, and type-only imports for interfaces and aliases. See the [typed library guide](https://github.com/brynmrk/netblip/blob/main/docs/TYPESCRIPT_USAGE.md) for local tarball installation, strict tsconfig settings, validated compiler versions, cancellation, history and quality examples.
+Published v0.4.0 remains JavaScript-only as shipped. For the typed v0.5.0 candidate, install a local `netblip-0.5.0.tgz` made with `npm pack --ignore-scripts`. After v0.5.0 is published and verified, `npm install netblip@0.5.0` installs the typed package from the registry. Do not assume unversioned npm installation already includes types. Use native ESM, a consumer with `"type": "module"`, and type-only imports for interfaces and aliases. See the [typed library guide](https://github.com/brynmrk/netblip/blob/main/docs/TYPESCRIPT_USAGE.md) for local tarball installation, strict tsconfig settings, validated compiler versions, cancellation, history and quality examples.
 
 <!-- typed-example: fixed -->
 ```ts
@@ -271,7 +271,7 @@ npm ci
 npm test
 ```
 
-GitHub Actions runs the native `node:test` suite on Ubuntu (Node.js 18, 22, 24) and Windows (Node.js 18, 24), with watch-mode smoke tests, package validation and npm security audits. Tests use mocked responses and local loopback servers, including isolated packed and published-baseline installations (`npm run test:packed` and `npm run test:packed -- --published`). The unreleased candidate also has a required packed TypeScript matrix (5.9.3 and 7.1.2 on Ubuntu/Windows Node 24 hosts, Node16/NodeNext/Bundler resolution and emitted ESM on Node 18/24). Compiler tooling is isolated from the dependency-free root package. Passing tests are not a guarantee of real-world throughput accuracy.
+GitHub Actions runs the native `node:test` suite on Ubuntu (Node.js 18, 22, 24) and Windows (Node.js 18, 24), with watch-mode smoke tests, package validation and npm security audits. Tests use mocked responses and local loopback servers, including isolated packed and published-baseline installations (`npm run test:packed` and `npm run test:packed -- --published`). The v0.5.0 candidate also has a required packed TypeScript matrix (5.9.3 and 7.1.2 on Ubuntu/Windows Node 24 hosts, Node16/NodeNext/Bundler resolution and emitted ESM on Node 18/24). Compiler tooling is isolated from the dependency-free root package. Passing tests are not a guarantee of real-world throughput accuracy.
 
 ## License
 
