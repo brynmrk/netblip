@@ -12,7 +12,7 @@ const exec = promisify(execFile)
 const root = fileURLToPath(new URL('../', import.meta.url))
 const dir = await mkdtemp(join(tmpdir(), 'netblip-packed-'))
 const baseline = process.argv.includes('--published')
-const publishedVersion = '0.3.0'
+const publishedVersion = '0.4.0'
 const modes = ['fixed', 'adaptive']
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NETBLIP_|NODE_OPTIONS$|NPM_CONFIG_)/i.test(key)))
 Object.assign(env, { HOME: dir, USERPROFILE: dir, NETBLIP_CONFIG: join(dir, 'config.json'), npm_config_cache: join(dir, 'npm-cache'), npm_config_userconfig: join(dir, 'empty.npmrc'), npm_config_globalconfig: join(dir, 'global.npmrc') })
@@ -129,7 +129,7 @@ try {
 	assert.match(help.stdout, /netblip/i)
 	assert.match(help.stdout, /--adaptive/)
 	console.log('Installed executable shim help passed')
-	if (!baseline) {
+	{
 		assert.match(help.stdout, /--connection-quality/)
 		assert.match(help.stdout, /--no-connection-quality/)
 		assert.match(help.stdout, /NETBLIP_QUALITY_MAX_PROBES/)
@@ -150,7 +150,7 @@ try {
 		assert.equal(history.at(-1).methodology?.mode, mode === 'adaptive' ? 'adaptive' : undefined)
 		console.log(mode + ' installed CLI passed')
 	}
-	if (!baseline) {
+	{
 		const config = await readFile(env.NETBLIP_CONFIG, 'utf8')
 		try {
 			await writeFile(env.NETBLIP_CONFIG, JSON.stringify({ ...JSON.parse(config), latencySamples: 3 }))
@@ -211,7 +211,7 @@ try {
 			for (const value of [result.download, result.upload, ...Object.values(result.latency)]) assert.ok(Number.isFinite(value) && value >= 0)
 			console.log(mode + ' installed API passed')
 		}
-		if (${!baseline}) {
+		{
 			const progress = []
 			const qualityOptions = { ...options, latencySamples: 3, measurementMode: 'adaptive',
 				adaptive: { durationMs: 3000, maxDownloadBytes: 32768, maxUploadBytes: 32768, maxUploadProbeBytes: 32768 },
