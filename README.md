@@ -6,7 +6,7 @@
 
 **Zero runtime dependencies.** v0.4.0 also has zero external development dependencies. No API key or account is required for the built-in measurement providers. NetBlip makes requests to those providers; they can observe normal request information such as your IP address. NetBlip does not include a separate analytics/telemetry service.
 
-**Version guide:** [v0.4.0](https://www.npmjs.com/package/netblip/v/0.4.0) is published and supports opt-in adaptive connection quality. [v0.3.0](https://www.npmjs.com/package/netblip/v/0.3.0) supports adaptive measurements without quality; v0.2.3 supports fixed measurements only.
+**Version guide:** [v0.4.0](https://www.npmjs.com/package/netblip/v/0.4.0) is published and supports opt-in adaptive connection quality, but does not include first-party TypeScript declarations. The unreleased v0.5.0 candidate on main adds declarations; its package version is intentionally still 0.4.0 until release approval. [v0.3.0](https://www.npmjs.com/package/netblip/v/0.3.0) supports adaptive measurements without quality; v0.2.3 supports fixed measurements only.
 
 **Connection quality:** [Opt-in connection quality](https://github.com/brynmrk/netblip/blob/main/docs/CONNECTION_QUALITY.md) documents the adaptive HTTP latency summaries and CLI/API settings. v0.4.0 is published and independently verified; see [release-readiness evidence](https://github.com/brynmrk/netblip/blob/main/docs/QUALITY_RELEASE_READINESS.md) and [publication acceptance](https://github.com/brynmrk/netblip/pull/101#issuecomment-7881173707).
 
@@ -94,7 +94,7 @@ When Fast.com is selected, **download and upload may be measured against differe
 ## Programmatic API
 
 ```js
-import { speedtest, loadHistory, computeTrends } from 'netblip'
+import { speedtest } from 'netblip'
 
 const result = await speedtest({
   provider: 'cloudflare',
@@ -114,6 +114,32 @@ console.log(result)
 ```
 
 Numbers are examples. `download` and `upload` are in Mbps; latency values are in milliseconds. Use the `stages` option to select individual measurements; `saveHistory` is a configuration option, not an exported function.
+
+### TypeScript (unreleased v0.5.0 candidate)
+
+Published v0.4.0 remains JavaScript-only as shipped; the declarations below are available from a locally packed checkout, not from `npm install netblip@0.4.0`. Use native ESM, a consumer with `"type": "module"`, and type-only imports for interfaces and aliases. See the [typed library guide](https://github.com/brynmrk/netblip/blob/main/docs/TYPESCRIPT_USAGE.md) for local tarball installation, strict tsconfig settings, validated compiler versions, cancellation, history and quality examples.
+
+<!-- typed-example: fixed -->
+```ts
+import netblip, { speedtest } from 'netblip'
+import type { SpeedtestOptions, SpeedtestResult } from 'netblip'
+
+const options = {
+	provider: 'cloudflare',
+	measurementMode: 'fixed',
+	connectionQuality: { enabled: false },
+	stages: ['latency', 'download'],
+	saveHistory: false,
+} satisfies SpeedtestOptions
+
+const result: SpeedtestResult = await netblip.speedtest(options)
+console.log(netblip.speedtest === speedtest) // true
+if (result.download !== undefined) console.log(result.download, 'Mbps')
+if (result.latency !== undefined) console.log(result.latency.avg, 'ms')
+// result.upload is omitted when upload is not selected.
+```
+
+Types conservatively model optional metrics because file/environment settings and selected stages can change the result. Even when all stages are requested, narrow fields before use. The compiler cannot validate numeric ranges, endpoint URLs or effective merged configuration. No new runtime exports, CommonJS build or browser support are introduced.
 
 ### Options
 
@@ -183,7 +209,7 @@ Configuration precedence, from lowest to highest:
 built-in defaults → config file → environment variables → speedtest(options)
 ```
 
-NetBlip checks `NETBLIP_CONFIG` first, then `./netblip.config.json`, then `~/.netbliprc`. If no file is available, built-in defaults apply. See [netblip.config.example.json](./netblip.config.example.json) for a starting point.
+NetBlip checks `NETBLIP_CONFIG` first, then `./netblip.config.json`, then `~/.netbliprc`. An explicit path wins even if missing or malformed; unreadable or malformed JSON warns and falls back to defaults plus environment/runtime overrides, not another file. The `adaptive` and `connectionQuality` objects merge per field. Every supplied quality field must validate even if disabled or overridden; unknown adaptive/quality keys reject. See [netblip.config.example.json](./netblip.config.example.json) for a strict JSON starting point matching built-in defaults; null endpoint overrides use provider discovery and a null history path uses the default/environment path. Keep callbacks and signals in runtime options, not JSON.
 
 Useful environment variables:
 
@@ -212,12 +238,15 @@ npx netblip --clear
 ```
 
 ```js
-import { speedtest, loadHistory, computeTrends } from 'netblip'
+import { speedtest, loadHistory } from 'netblip'
 
 await speedtest({ saveHistory: true })
 const history = loadHistory() // or loadHistory('/path/to/history.json')
-const trends = computeTrends(history)
+// Raw JSON is not validated. Pass only caller-validated complete records to computeTrends.
+console.log(history.length)
 ```
+
+For typed consumers, `loadHistory()` returns `Array<unknown>` and `computeTrends` accepts validated `ReadonlyArray<HistoryEntry>` and can return `null`. Do not cast raw data to `HistoryEntry[]`; see the [fixed-only validator and mixed-history guidance](https://github.com/brynmrk/netblip/blob/main/docs/TYPESCRIPT_USAGE.md#history-and-trends).
 
 History is stored as JSON at `~/.netblip/history.json`, unless `historyFile` or `NETBLIP_HISTORY_FILE` overrides it. For programmatic reads, pass a custom config-file history path explicitly to `loadHistory(path)`; the helper otherwise uses the environment or default path. The CLI honors that same path for `--history` and `--clear`. Clearing a history file that does not yet exist succeeds without creating one.
 
@@ -242,7 +271,7 @@ npm ci
 npm test
 ```
 
-GitHub Actions runs the native `node:test` suite on Ubuntu (Node.js 18, 22, 24) and Windows (Node.js 18, 24), with watch-mode smoke tests, package validation and npm security audits. Tests use mocked responses and local loopback servers, including isolated packed and published-baseline installations (`npm run test:packed` and `npm run test:packed -- --published`); passing unit tests are not a guarantee of real-world throughput accuracy.
+GitHub Actions runs the native `node:test` suite on Ubuntu (Node.js 18, 22, 24) and Windows (Node.js 18, 24), with watch-mode smoke tests, package validation and npm security audits. Tests use mocked responses and local loopback servers, including isolated packed and published-baseline installations (`npm run test:packed` and `npm run test:packed -- --published`). The unreleased candidate also has a required packed TypeScript matrix (5.9.3 and 7.1.2 on Ubuntu/Windows Node 24 hosts, Node16/NodeNext/Bundler resolution and emitted ESM on Node 18/24). Compiler tooling is isolated from the dependency-free root package. Passing tests are not a guarantee of real-world throughput accuracy.
 
 ## License
 
@@ -271,7 +300,7 @@ Saved adaptive entries contain methodology version, effective settings, actual p
 These settings require v0.4.0 or later. From an installed package:
 
 ```js
-import { speedtest, loadHistory, computeTrends } from 'netblip'
+import { speedtest } from 'netblip'
 
 const result = await speedtest({
 	measurementMode: 'adaptive',
@@ -292,7 +321,7 @@ const result = await speedtest({
 })
 console.log(result.quality)
 // Pass the same explicit historyFile path to loadHistory(path) if configured in JSON/API.
-console.log(computeTrends(loadHistory())?.quality)
+// Validate the returned raw records before passing them to computeTrends.
 ```
 
 Use the same nested object in the JSON config. These fields merge individually (defaults, selected config file, environment, runtime/explicit CLI):
