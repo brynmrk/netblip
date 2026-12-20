@@ -2,15 +2,17 @@
 
 Development only. This is a compatibility and resource-lifecycle gate, **not** an accuracy benchmark or a guarantee of leak-free operation. Quality is adaptive-only and opt-in. Never run these public-network checks in ordinary CI, on metered links without consent, or as a release publication step.
 
-## Run exact candidate
+## Run validation or reproduce the reviewed candidate
 
 On GitHub: open **Actions → Live provider validation → Run workflow**, select main for a new manual validation. The historical reviewed candidate was `test/86-quality-validation` at `180d543538d8703f74683d8f99f941dcfd27d1b4`; its branch may be deleted after merge. The existing manual workflow executes Node 18 and 24 on Ubuntu; its triggers, permissions and five-minute job cap are unchanged. For manual dispatch the existing script selects the new quality suite. Direct invocation of the old script (or `--legacy`) keeps the historical v0.3.0 validator. No automatic public-network calls are added to the regular test workflow.
 
-On a residential ARM64 machine, from a clean checkout of the candidate commit, with Node 18 and then Node 24:
+On a residential ARM64 machine, from a clean checkout, with Node 18 and then Node 24. The exact reviewed candidate is the first checkout below; for a new run against the accepted squash commit use the second checkout instead. Evidence belongs to the commit actually tested. If the historical PR commit is not locally available, fetch `refs/pull/97/head` first.
 
 ```sh
 git fetch origin
-git switch --detach 281772a2c0d57656182d47677c85e41c6158761c
+git switch --detach 180d543538d8703f74683d8f99f941dcfd27d1b4
+# Alternatively, test the accepted main commit (a different SHA):
+# git switch --detach 281772a2c0d57656182d47677c85e41c6158761c
 git rev-parse HEAD
 node --version
 node scripts/live-quality-smoke.mjs --live --residential | tee quality-live-node-$(node -p 'process.versions.node.split(".")[0]').jsonl

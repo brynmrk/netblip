@@ -51,7 +51,7 @@ All actual Fast selection, strict 206, forced fallback, one-byte short-load, inj
 
 ## Documentation and compatibility audit
 
-- [README](../README.md): separates registry and checkout usage, candidate API/CLI/config fields, budgets, interpretation, history and watch. [Config example](../netblip.config.example.json) matches defaults and keeps fixed/disabled.
+- [README](../README.md): separates registry and checkout usage, candidate API/CLI/config fields, budgets, interpretation, history and watch. [Config example](../netblip.config.example.json) matches defaults and keeps fixed/disabled. Effective upload probe cap is clamped by the upload budget; CLI help/history/clear still validate config.
 - [Quality documentation](./CONNECTION_QUALITY.md) and [contract](./CONNECTION_QUALITY_CONTRACT.md): strict probe protocol, half-open active windows, nearest-rank percentiles, MAD, signed same-run delta and statuses, separate payload/request budgets and failure behavior.
 - [History/watch](./CONNECTION_QUALITY.md#history-and-watch): legacy fixed and adaptive-v1 formats preserved; recognized v2 cohorts add equal-run means and valid counts; Fast/custom v2 singleton, unknown/malformed isolated, no migration or coercion to zero. Older readers cannot produce v2 quality trends; preserve a backup if downgrading. Failed/cancelled/partial results do not append history. Watch runs sequentially, selects cohort before last five and retains download-only alerts.
 - Package files allowlist is unchanged; README is self-contained for core usage and links to repository docs. No newly shipped scripts or exports, no dependencies or workflow edits. Source checkout examples deliberately avoid unversioned registry CLI for candidate-only flags.
