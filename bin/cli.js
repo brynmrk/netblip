@@ -2,7 +2,8 @@
 import { speedtest, loadHistory, computeTrends } from '../src/index.js';
 import { getHistoryPath, selectHistoryCohort, watchHistorySummary } from '../src/history.js';
 import { PROVIDERS } from '../src/providers.js';
-import { resolveConfig } from '../src/config.js';
+import { resolveConfig, parseQualityInteger } from '../src/config.js';
+import { formatQuality } from '../src/quality-output.js';
 import { existsSync, writeFileSync } from 'fs';
 
 const args = process.argv.slice(2);
@@ -31,7 +32,26 @@ const selectedStages = args.includes('--only')
 let cliConfig;
 const adaptiveOverrides = {};
 const modeOverrides = {};
+const qualityOverrides = {};
 try {
+  const qualityFlags = {
+    '--quality-interval-ms': 'sampleIntervalMs',
+    '--quality-probe-timeout-ms': 'probeTimeoutMs',
+    '--quality-max-probes': 'maxProbesPerStage',
+  };
+  const enableFlags = ['--connection-quality', '--no-connection-quality'];
+  const knownQualityFlags = [...enableFlags, ...Object.keys(qualityFlags)];
+  if (args.some(arg => knownQualityFlags.some(flag => arg.startsWith(flag + '=')))) {
+    throw new Error('Quality flags require separate values (or no value for enable/disable)');
+  }
+  const enableCount = args.filter(arg => enableFlags.includes(arg)).length;
+  if (enableCount > 1) throw new Error('Duplicate or conflicting connection quality flags');
+  if (enableCount === 1) qualityOverrides.enabled = args.includes('--connection-quality');
+  for (const [flag, key] of Object.entries(qualityFlags)) {
+    if (!args.includes(flag)) continue;
+    if (args.filter(arg => arg === flag).length !== 1) throw new Error('Duplicate option: ' + flag);
+    qualityOverrides[key] = parseQualityInteger(getFlag(flag));
+  }
   for (const [flag, key] of Object.entries({
     '--duration-ms': 'durationMs', '--warmup-duration-ms': 'warmupDurationMs',
     '--max-download-bytes': 'maxDownloadBytes', '--max-upload-bytes': 'maxUploadBytes',
@@ -52,7 +72,7 @@ try {
     modeOverrides.measurementMode = 'adaptive';
   }
   cliConfig = resolveConfig({
-    ...modeOverrides, adaptive: adaptiveOverrides,
+    ...modeOverrides, adaptive: adaptiveOverrides, connectionQuality: qualityOverrides,
     ...(flags.provider ? { provider: flags.provider } : {}),
     ...(selectedStages ? { stages: selectedStages } : {}),
   });
@@ -79,6 +99,12 @@ if (flags.help) {
     npx netblip --measurement-mode fixed|adaptive
     --duration-ms, --warmup-duration-ms, --max-download-bytes,
     --max-upload-bytes, --max-upload-probe-bytes
+    npx netblip --adaptive --connection-quality  Opt in to HTTP connection quality
+    --no-connection-quality       Explicitly disable quality
+    --quality-interval-ms 250     Probe interval (100–5000 ms)
+    --quality-probe-timeout-ms 1000  Probe timeout (100–5000 ms)
+    --quality-max-probes 32       Per-load-stage cap (1–64)
+    Quality requires adaptive mode; at least 3 successes for metrics.
     npx netblip --save                 Run and save result to history
     npx netblip --only download        Measure only download speed
     npx netblip --only latency,upload  Measure selected stages (no history)
@@ -102,6 +128,9 @@ if (flags.help) {
     NETBLIP_ADAPTIVE_DURATION_MS, NETBLIP_ADAPTIVE_WARMUP_DURATION_MS
     NETBLIP_ADAPTIVE_MAX_DOWNLOAD_BYTES, NETBLIP_ADAPTIVE_MAX_UPLOAD_BYTES
     NETBLIP_ADAPTIVE_MAX_UPLOAD_PROBE_BYTES
+    NETBLIP_QUALITY_ENABLED  0|1|true|false
+    NETBLIP_QUALITY_INTERVAL_MS, NETBLIP_QUALITY_PROBE_TIMEOUT_MS
+    NETBLIP_QUALITY_MAX_PROBES
     NETBLIP_PROVIDER         Provider name (cloudflare|fast)
     NETBLIP_SAVE_HISTORY=1   Always save results
     NETBLIP_HISTORY_FILE     Custom history file path
@@ -197,6 +226,8 @@ if (flags.watch) {
       console.log(`  📥 Download : ${download} Mbps`);
       console.log(`  📤 Upload   : ${upload} Mbps`);
       console.log(`  🏓 Latency  : ${latency.avg}ms  (min ${latency.min}ms / max ${latency.max}ms / jitter ${latency.jitter}ms)`);
+
+      if (result.quality) console.log(formatQuality(result.quality));
 
       if (result._uploadNote) {
         console.log(`  ℹ️  ${result._uploadNote}`);
@@ -295,6 +326,8 @@ try {
   if (download !== undefined) console.log(`  📥 Download : ${download} Mbps`);
   if (upload !== undefined) console.log(`  📤 Upload   : ${upload} Mbps`);
   if (latency !== undefined) console.log(`  🏓 Latency  : ${latency.avg}ms  (min ${latency.min}ms / max ${latency.max}ms / jitter ${latency.jitter}ms)`);
+
+  if (result.quality) console.log(formatQuality(result.quality));
 
   if (result._uploadNote) {
     console.log(`\n  ℹ️  ${result._uploadNote}`);

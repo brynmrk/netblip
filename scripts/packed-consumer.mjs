@@ -91,8 +91,17 @@ try {
 	await readFile(shim)
 	const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'PATH'
 	const cliEnv = { ...env, [pathKey]: join(dir, 'node_modules', '.bin') + delimiter + (env[pathKey] ?? '') }
-	async function cli(args, timeout = 20000) {
-		if (process.platform !== 'win32') return exec(shim, args, { cwd: dir, env: cliEnv, timeout: 20000 })
+	async function cli(args, timeout = 20000, expectedCode = 0) {
+		if (process.platform !== 'win32') {
+			try {
+				const result = await exec(shim, args, { cwd: dir, env: cliEnv, timeout })
+				assert.equal(expectedCode, 0, 'Expected installed CLI failure')
+				return result
+			} catch (error) {
+				if (expectedCode === 0 || error.code !== expectedCode) throw error
+				return { stdout: error.stdout, stderr: error.stderr }
+			}
+		}
 		// Explicit relative path avoids PATH/PATHEXT fallback to another installation.
 		// All arguments are fixed literals, not user input.
 		const child = spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/c', 'node_modules\\.bin\\netblip.cmd', ...args], { cwd: dir, env: cliEnv, windowsHide: true })
@@ -104,7 +113,7 @@ try {
 			const [code] = await Promise.race([closed, new Promise((_, reject) => {
 				timer = setTimeout(() => reject(new Error('Installed CLI timed out')), timeout)
 			})])
-			assert.equal(code, 0, stderr)
+			assert.equal(code, expectedCode, stderr)
 			return { stdout, stderr }
 		} catch (error) {
 			if (child.pid && child.exitCode === null && child.signalCode === null) {
@@ -120,6 +129,12 @@ try {
 	assert.match(help.stdout, /netblip/i)
 	assert.match(help.stdout, /--adaptive/)
 	console.log('Installed executable shim help passed')
+	if (!baseline) {
+		assert.match(help.stdout, /--connection-quality/)
+		assert.match(help.stdout, /--no-connection-quality/)
+		assert.match(help.stdout, /NETBLIP_QUALITY_MAX_PROBES/)
+		console.log('Quality installed help coverage passed')
+	}
 	server.listen(0, '127.0.0.1')
 	await once(server, 'listening')
 	const base = 'http://127.0.0.1:' + server.address().port
@@ -134,6 +149,24 @@ try {
 		assert.equal(history.length, mode === 'adaptive' ? 2 : 1)
 		assert.equal(history.at(-1).methodology?.mode, mode === 'adaptive' ? 'adaptive' : undefined)
 		console.log(mode + ' installed CLI passed')
+	}
+	if (!baseline) {
+		const config = await readFile(env.NETBLIP_CONFIG, 'utf8')
+		try {
+			await writeFile(env.NETBLIP_CONFIG, JSON.stringify({ ...JSON.parse(config), latencySamples: 3 }))
+			const { stdout } = await cli(['--adaptive', '--connection-quality', '--duration-ms', '3000',
+				'--max-download-bytes', '32768', '--max-upload-bytes', '32768', '--max-upload-probe-bytes', '32768',
+				'--quality-max-probes', '2'])
+			assert.match(stdout, /Connection quality/)
+			assert.match(stdout, /Idle: ok \(3\/3 successful/)
+			assert.match(stdout, /Download-loaded:/)
+			assert.match(stdout, /Upload-loaded:/)
+			assert.match(stdout, /custom-or-unknown/)
+			console.log('Quality enabled packed CLI passed')
+			const invalid = await cli(['--connection-quality', '--only', 'latency'], 20000, 1)
+			assert.match(invalid.stderr, /Invalid configuration: connectionQuality requires adaptive/)
+			console.log('Quality invalid packed CLI passed')
+		} finally { await writeFile(env.NETBLIP_CONFIG, config) }
 	}
 	if (process.platform === 'win32' && !baseline) {
 		const config = await readFile(env.NETBLIP_CONFIG, 'utf8')
@@ -177,6 +210,29 @@ try {
 			assert.deepEqual(Object.keys(result.latency).sort(), ['avg', 'jitter', 'max', 'min'])
 			for (const value of [result.download, result.upload, ...Object.values(result.latency)]) assert.ok(Number.isFinite(value) && value >= 0)
 			console.log(mode + ' installed API passed')
+		}
+		if (${!baseline}) {
+			const progress = []
+			const qualityOptions = { ...options, latencySamples: 3, measurementMode: 'adaptive',
+				adaptive: { durationMs: 3000, maxDownloadBytes: 32768, maxUploadBytes: 32768, maxUploadProbeBytes: 32768 },
+				connectionQuality: { enabled: true, maxProbesPerStage: 2 } }
+			const result = await speedtest({ ...qualityOptions, onProgress: event => progress.push(event.stage) })
+			assert.deepEqual(Object.keys(result).sort(), ['download', 'latency', 'provider', 'quality', 'unit', 'upload'])
+			assert.deepEqual(progress, ['latency', 'download', 'upload'])
+			assert.equal(result.quality.version, 1)
+			assert.equal(result.quality.unit, 'ms')
+			assert.equal(result.quality.idle.status, 'ok')
+			assert.equal(result.quality.idle.attempted, 3)
+			for (const stage of ['download', 'upload']) {
+				const phase = result.quality[stage]
+				assert.ok(phase.attempted <= 2)
+				assert.equal(phase.attempted, phase.successful + phase.failed + phase.discarded)
+				assert.equal(phase.pathRelation, 'custom-or-unknown')
+			}
+			assert.ok(!JSON.stringify(result.quality).includes(base))
+			console.log('Quality enabled packed API passed')
+			await assert.rejects(speedtest({ ...options, connectionQuality: { enabled: true }, stages: ['latency'] }), /requires adaptive/)
+			console.log('Quality invalid packed API passed')
 		}
 	`)
 	const result = await exec(process.execPath, [join(dir, 'consumer.mjs'), base, join(dir, 'history.json')], { cwd: dir, env, timeout: 20000 })
