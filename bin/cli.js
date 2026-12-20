@@ -3,7 +3,8 @@ import { speedtest, loadHistory, computeTrends } from '../src/index.js';
 import { getHistoryPath, selectHistoryCohort, watchHistorySummary } from '../src/history.js';
 import { PROVIDERS } from '../src/providers.js';
 import { resolveConfig, parseQualityInteger } from '../src/config.js';
-import { formatQuality } from '../src/quality-output.js';
+import { formatQuality, formatQualityTrends } from '../src/quality-output.js';
+import { isQualityHistory, meanHistoryValues } from '../src/quality-history.js';
 import { existsSync, writeFileSync } from 'fs';
 
 const args = process.argv.slice(2);
@@ -149,7 +150,15 @@ if (flags.history) {
 
   const cohort = selectHistoryCohort(history);
   const trends = computeTrends(cohort);
-  if (history.some(e => e.methodology?.mode === 'adaptive')) console.log('  Cohort: ' + (cohort.at(-1).methodology?.mode ?? 'fixed') + ' | Excluded: ' + (history.length - cohort.length));
+  if (!trends) {
+    console.log('\n  No complete comparable history measurements.\n');
+    process.exit(0);
+  }
+  const latest = cohort.at(-1);
+  if (history.some(e => e?.methodology?.mode === 'adaptive' || isQualityHistory(e))) {
+    const label = isQualityHistory(latest) ? (trends.quality ? 'adaptive + quality' : 'quality (unrecognized metadata)') : (latest.methodology?.mode ?? 'fixed');
+    console.log('  Cohort: ' + label + ' | Excluded: ' + (history.length - cohort.length));
+  }
   const TREND_ICON = { improving: '📈', declining: '📉', stable: '➡️ ' };
 
   console.log(`\n  netblip — history & trends (${trends.count} runs)\n`);
@@ -159,6 +168,9 @@ if (flags.history) {
   console.log(`  📤 Upload    avg ${trends.upload.avg} Mbps  (min ${trends.upload.min} / max ${trends.upload.max})  ${TREND_ICON[trends.upload.trend]} ${trends.upload.trend}`);
   console.log(`  🏓 Latency   avg ${trends.latency.avg}ms  (min ${trends.latency.min}ms / max ${trends.latency.max}ms)  ${TREND_ICON[trends.latency.trend]} ${trends.latency.trend}`);
   console.log();
+
+  if (trends.quality) console.log(formatQualityTrends(trends.quality, trends.count));
+  else if (isQualityHistory(latest)) console.log('  Connection quality history unavailable (unrecognized metadata)');
 
   // Last 5 entries
   const recent = cohort.slice(-5);
@@ -242,12 +254,24 @@ if (flags.watch) {
         const history = loadHistory(historyPath);
         if (history.length >= 5) {
           const { recent, excluded, trends } = watchHistorySummary(history);
-          const avgDown = (recent.reduce((s, e) => s + e.download, 0) / recent.length).toFixed(1);
-          const avgUp   = (recent.reduce((s, e) => s + e.upload, 0)   / recent.length).toFixed(1);
-          const avgLat  = Math.round(recent.reduce((s, e) => s + e.latency.avg, 0) / recent.length);
-          if (history.some(e => e.methodology?.mode === 'adaptive')) console.log('  Cohort: ' + (recent.at(-1).methodology?.mode ?? 'fixed') + ' | Excluded: ' + excluded);
+          // A malformed or externally replaced history file must not turn a
+          // completed measurement into a watch error.
+          if (!trends) {
+            console.log('  No complete comparable history measurements.');
+            return result;
+          }
+          const qualityBearing = isQualityHistory(recent.at(-1));
+          const avgDown = (qualityBearing ? meanHistoryValues(recent.map(e => e.download)) : recent.reduce((s, e) => s + e.download, 0) / recent.length).toFixed(1);
+          const avgUp   = (qualityBearing ? meanHistoryValues(recent.map(e => e.upload)) : recent.reduce((s, e) => s + e.upload, 0) / recent.length).toFixed(1);
+          const avgLat  = Math.round(qualityBearing ? meanHistoryValues(recent.map(e => e.latency.avg)) : recent.reduce((s, e) => s + e.latency.avg, 0) / recent.length);
+          if (history.some(e => e?.methodology?.mode === 'adaptive' || isQualityHistory(e))) {
+            const latest = recent.at(-1);
+            const label = isQualityHistory(latest) ? (trends.quality ? 'adaptive + quality' : 'quality (unrecognized metadata)') : (latest.methodology?.mode ?? 'fixed');
+            console.log('  Cohort: ' + label + ' | Excluded: ' + excluded);
+          }
           console.log(`\n  📊 Last ${recent.length} runs avg: ↓ ${avgDown} Mbps  ↑ ${avgUp} Mbps  ◉ ${avgLat}ms`);
           console.log(`     Trends: ↓ ${TREND_ICON[trends.download.trend]}  ↑ ${TREND_ICON[trends.upload.trend]}  ◉ ${TREND_ICON[trends.latency.trend]}\n`);
+          if (trends.quality) console.log(formatQualityTrends(trends.quality, trends.count));
         }
       } else {
         console.log();

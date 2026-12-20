@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
 import { join, dirname } from 'path';
 import { homedir } from 'os';
+import { isQualityHistory, hasFullHistoryMeasurement, qualityHistoryKey, aggregateQualityHistory, meanHistoryValues } from './quality-history.js';
 
 /**
  * Default history file location: ~/.netblip/history.json
@@ -19,7 +20,8 @@ export function loadHistory(historyPath) {
   const path = getHistoryPath(historyPath);
   if (!existsSync(path)) return [];
   try {
-    return JSON.parse(readFileSync(path, 'utf8'));
+    const parsed = JSON.parse(readFileSync(path, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
@@ -51,8 +53,16 @@ export function saveResult(result, historyPath, methodology) {
  * @returns {object|null}
  */
 export function selectHistoryCohort(entries) {
-  if (!entries?.length) return [];
+  if (!Array.isArray(entries) || !entries.length) return [];
+  entries = entries.filter(entry => entry && typeof entry === 'object' && !Array.isArray(entry));
+  if (!entries.length) return [];
   const latest = entries[entries.length - 1];
+  if (isQualityHistory(latest)) {
+    const key = qualityHistoryKey(latest);
+    return key === null ? [latest] : entries.filter(entry => qualityHistoryKey(entry) === key);
+  }
+  // A malformed quality record cannot be interpreted as fixed or v1.
+  entries = entries.filter(entry => !isQualityHistory(entry));
   const metadata = latest.methodology;
   if (!metadata || metadata.mode === 'fixed') return entries.filter(e => !e.methodology || e.methodology.mode === 'fixed');
   if (metadata.mode !== 'adaptive' || metadata.version !== 1 || !metadata.endpoints || Object.values(metadata.endpoints).includes('custom')) return [latest];
@@ -72,8 +82,20 @@ export function selectHistoryCohort(entries) {
 export function computeTrends(entries) {
   entries = selectHistoryCohort(entries);
   if (!entries || entries.length === 0) return null;
+  if (isQualityHistory(entries.at(-1)) && !entries.every(hasFullHistoryMeasurement)) return null;
+  const quality = aggregateQualityHistory(entries);
+  const qualityBearing = isQualityHistory(entries.at(-1));
 
-  const avg = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
+  const avg = qualityBearing ? meanHistoryValues : (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
+  function roundSpeed(value) {
+    return qualityBearing && Math.abs(value) >= 2 ** 46 ? value : Math.round(value * 100) / 100;
+  }
+  // Avoid spreading arbitrarily long persisted quality histories into a
+  // function call. Preserve the legacy calculations for disabled cohorts.
+  function extrema(values, minimum) {
+    if (!qualityBearing) return minimum ? Math.min(...values) : Math.max(...values);
+    return values.reduce((bound, value) => minimum ? Math.min(bound, value) : Math.max(bound, value), values[0]);
+  }
   const trend = (arr) => {
     if (arr.length < 2) return 'stable';
     const half = Math.floor(arr.length / 2);
@@ -97,24 +119,25 @@ export function computeTrends(entries) {
     oldest: entries[0].timestamp,
     newest: entries[entries.length - 1].timestamp,
     download: {
-      avg: Math.round(avg(downloads) * 100) / 100,
-      min: Math.min(...downloads),
-      max: Math.max(...downloads),
+      avg: roundSpeed(avg(downloads)),
+      min: extrema(downloads, true),
+      max: extrema(downloads, false),
       trend: trend(downloads),
     },
     upload: {
-      avg: Math.round(avg(uploads) * 100) / 100,
-      min: Math.min(...uploads),
-      max: Math.max(...uploads),
+      avg: roundSpeed(avg(uploads)),
+      min: extrema(uploads, true),
+      max: extrema(uploads, false),
       trend: trend(uploads),
     },
     latency: {
       avg: Math.round(avg(latencies)),
-      min: Math.min(...latencies),
-      max: Math.max(...latencies),
+      min: extrema(latencies, true),
+      max: extrema(latencies, false),
       trend: invertTrend(trend(latencies)), // higher latency = worse = declining
     },
     unit: 'Mbps',
+    ...(quality ? { quality } : {}),
   };
 }
 
@@ -122,5 +145,5 @@ export function computeTrends(entries) {
 export function watchHistorySummary(entries) {
   const cohort = selectHistoryCohort(entries);
   const recent = cohort.slice(-5);
-  return { recent, excluded: entries.length - cohort.length, trends: computeTrends(recent) };
+  return { recent, excluded: (Array.isArray(entries) ? entries.length : 0) - cohort.length, trends: computeTrends(recent) };
 }

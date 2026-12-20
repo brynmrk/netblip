@@ -12,7 +12,7 @@ const cli = fileURLToPath(new URL('../bin/cli.js', import.meta.url))
 const secret = 'fixture-private-query'
 const windows = process.platform === 'win32'
 
-async function fixture(run, { stalled = false, history = [], builtin = false } = {}) {
+async function fixture(run, { stalled = false, history = [], builtin = false, quality = false } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'netblip-watch-'))
 	const historyFile = join(dir, 'history.json')
 	const configFile = join(dir, 'config.json')
@@ -38,7 +38,8 @@ async function fixture(run, { stalled = false, history = [], builtin = false } =
 	const base = 'http://127.0.0.1:' + server.address().port
 	writeFileSync(historyFile, JSON.stringify(history))
 	writeFileSync(configFile, JSON.stringify({
-		measurementMode: 'fixed', provider: 'cloudflare', latencySamples: 1, uploadSizeMB: 0.03125,
+		measurementMode: 'fixed', provider: 'cloudflare', latencySamples: quality ? 3 : 1, uploadSizeMB: 0.03125,
+		...(quality ? { connectionQuality: { enabled: true, maxProbesPerStage: 1 } } : {}),
 		...(builtin ? {} : { latencyUrl: base + '/latency?' + secret, downloadUrl: base + '/download?' + secret,
 		uploadUrl: base + '/upload?' + secret }), historyFile,
 		adaptive: { durationMs: 500, maxDownloadBytes: 32768, maxUploadBytes: 32768, maxUploadProbeBytes: 32768 },
@@ -180,4 +181,47 @@ test('adaptive built-in watch filters mixed persisted cohorts before last five',
 		assert.equal(counts.download, 5)
 		assert.equal(counts.upload, 5)
 	}, { history: mixed, builtin: true })
+})
+
+test('quality CLI watch persists five real runs, valid counts and download alerts', { timeout: 65000 }, async () => {
+	const old = { timestamp: '2020-01-01T00:00:00.000Z', download: 99999, upload: 99999, latency: { avg: 99999 }, provider: 'cloudflare', unit: 'Mbps' }
+	await fixture(async ({ start, waitFor, read, output, stop, counts }) => {
+		start([...args, '--alert-below', '1000000000'])
+		await waitFor(() => output().includes('Latency increase: unavailable (0/1 valid runs)'), 55000)
+		const entries = read()
+		assert.equal(entries.length, 6)
+		assert.equal(counts.download, 5)
+		assert.equal(counts.upload, 5)
+		// Three idle probes plus at most one loaded probe per load stage.
+		assert.ok(counts.latency >= 15 && counts.latency <= 25)
+		for (const entry of entries.slice(1)) {
+			assert.equal(entry.methodology.version, 2)
+			assert.equal(entry.quality.idle.status, 'ok')
+		}
+		assert.match(output(), /Cohort: adaptive \+ quality \| Excluded: 5/)
+		assert.match(output(), /Last 1 runs avg:/)
+		assert.match(output(), /Idle: 1\/1 valid runs/)
+		assert.match(output(), /Download-loaded: 0\/1 valid runs/)
+		assert.equal((output().match(/ALERT: Download/g) ?? []).length, 5)
+		assert.ok(!JSON.stringify(entries).includes(secret))
+		assert.ok(!output().includes(secret))
+		const [code] = await stop('SIGINT')
+		if (!windows) { assert.equal(code, 0); assert.match(output(), /Watch mode stopped after 5 runs/) }
+		assert.deepEqual(read(), entries)
+	}, { history: [old], quality: true })
+})
+
+test('quality CLI watch cancels an active stalled load without partial history', { timeout: 15000 }, async () => {
+	await fixture(async ({ start, waitFor, counts, read, output, stop }) => {
+		start(['--watch', '10', '--adaptive', '--duration-ms', '10000'])
+		await waitFor(() => counts.download === 1)
+		const [code] = await stop('SIGTERM')
+		if (!windows) { assert.equal(code, 0); assert.match(output(), /Watch mode stopped after 1 run/) }
+		assert.deepEqual(read(), [])
+		assert.equal(counts.latency, 3)
+		assert.equal(counts.upload, 0)
+		const end = Date.now() + 2000
+		while (!counts.closed && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 20))
+		assert.equal(counts.closed, 1)
+	}, { stalled: true, quality: true })
 })
