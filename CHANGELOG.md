@@ -2,7 +2,7 @@
 
 Notable changes to NetBlip. See [GitHub releases](https://github.com/brynmrk/netblip/releases) for published versions and [ROADMAP.md](./ROADMAP.md) for planned work.
 
-## v0.4.0 — release candidate (unpublished)
+## [v0.4.0](https://github.com/brynmrk/netblip/releases/tag/v0.4.0) — 2026-12-20
 
 ### Added
 - Opt-in adaptive HTTP connection-quality summaries for idle/download-loaded/upload-loaded phases, nearest-rank p50/p95, mean-absolute-deviation jitter, signed comparable latency increases and explicit unavailable statuses.
@@ -16,7 +16,7 @@ Notable changes to NetBlip. See [GitHub releases](https://github.com/brynmrk/net
 ### Compatibility and limitations
 - Fixed remains default; quality is disabled by default and adaptive-only. Existing public exports, disabled result shape and legacy/v1 history formats retained without migration. No new external dependencies or quality alert thresholds.
 - HTTP probe timing is not ICMP, packet loss, link saturation, a subjective grade or a throughput accuracy claim. Short loads may have insufficient samples; provider paths may differ; resource snapshots do not establish leak freedom.
-- See [quality documentation](./docs/CONNECTION_QUALITY.md), [live validation](./docs/QUALITY_LIVE_VALIDATION.md), and [release readiness](./docs/QUALITY_RELEASE_READINESS.md). See [v0.4.0 candidate release notes](./RELEASE_NOTES_v0.4.0.md). Manifest and lock versions are prepared for 0.4.0; last verified published version and pinned smoke baseline remain 0.3.0. Fresh registry verification, exact-release CI/review, merge and separately authorized publication remain pending.
+- See [quality documentation](./docs/CONNECTION_QUALITY.md), [live validation](./docs/QUALITY_LIVE_VALIDATION.md), [release readiness](./docs/QUALITY_RELEASE_READINESS.md), and [v0.4.0 release notes](./RELEASE_NOTES_v0.4.0.md). Published and independently verified; [acceptance evidence](https://github.com/brynmrk/netblip/pull/101#issuecomment-7881173707).
 
 ## [v0.3.0](https://github.com/brynmrk/netblip/releases/tag/v0.3.0) — 2026-12-19
 

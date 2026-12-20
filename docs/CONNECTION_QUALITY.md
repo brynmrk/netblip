@@ -1,9 +1,9 @@
-# Opt-in connection quality (development, v0.4.0)
+# Opt-in connection quality (v0.4.0+)
 
-Not part of the published v0.3.0 release. The candidate implementation is adaptive-only and opt-in; fixed remains the default. Run the examples from the source checkout, not a globally installed or registry v0.3.0 executable.
+Available in published v0.4.0 or later. The feature is adaptive-only and opt-in; fixed remains the default. Use the installed package or substitute source-checkout commands when developing.
 
 ```js
-import { speedtest } from './src/index.js'
+import { speedtest } from 'netblip'
 
 const result = await speedtest({
 	measurementMode: 'adaptive',
@@ -17,12 +17,12 @@ const result = await speedtest({
 ```
 
 ```sh
-node bin/cli.js --adaptive --connection-quality --quality-interval-ms 250
-node bin/cli.js --adaptive --connection-quality --only latency,download
-node bin/cli.js --measurement-mode fixed --no-connection-quality
-node bin/cli.js --adaptive --connection-quality --save
-node bin/cli.js --history
-node bin/cli.js --adaptive --connection-quality --watch 60 --alert-below 10
+npx netblip@0.4.0 --adaptive --connection-quality --quality-interval-ms 250
+npx netblip@0.4.0 --adaptive --connection-quality --only latency,download
+npx netblip@0.4.0 --measurement-mode fixed --no-connection-quality
+npx netblip@0.4.0 --adaptive --connection-quality --save
+npx netblip@0.4.0 --history
+npx netblip@0.4.0 --adaptive --connection-quality --watch 60 --alert-below 10
 ```
 
 | API / JSON field | Default | Range | CLI | Environment |
