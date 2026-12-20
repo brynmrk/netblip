@@ -7,6 +7,14 @@ import { measureAdaptiveUpload } from '../src/adaptive-upload.js'
 import { uploadTransport } from '../src/upload-transport.js'
 import { resolveProvider } from '../src/providers.js'
 
+// Existing workflow is manual for current branches. Keep the historical
+// validator available via direct invocation or --legacy; the manual gate
+// now exercises quality without modifying workflow permissions or triggers.
+if (process.argv.includes('--quality') ||
+	(process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' && !process.argv.includes('--legacy'))) {
+	try { await (await import('./live-quality-smoke.mjs')).runLiveQuality() }
+	catch { console.error('Live quality validation failed before completion (details redacted)'); process.exitCode = 1 }
+} else {
 // Ignore inherited netblip configuration, including endpoint overrides.
 for (const key of Object.keys(process.env)) {
 	if (key.startsWith('NETBLIP_')) delete process.env[key]
@@ -229,3 +237,5 @@ try {
 }
 console.log(JSON.stringify({ summary: failed ? 'failed' : inconclusive ? 'inconclusive' : 'passed' }))
 if (failed || inconclusive) process.exitCode = 1
+
+}
