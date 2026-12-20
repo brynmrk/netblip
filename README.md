@@ -8,7 +8,7 @@
 
 **Version guide:** [v0.3.0](https://www.npmjs.com/package/netblip/v/0.3.0) is published and supports opt-in adaptive measurements. The preceding v0.2.3 release supports fixed measurements only. Version-specific examples require v0.3.0 or later.
 
-**Development only:** [Opt-in connection quality (v0.4.0 candidate)](./docs/CONNECTION_QUALITY.md) documents the upcoming adaptive HTTP latency summaries and CLI/API settings. Not available in published v0.3.0.
+**Development only:** [Opt-in connection quality (v0.4.0 candidate)](https://github.com/brynmrk/netblip/blob/main/docs/CONNECTION_QUALITY.md) documents the upcoming adaptive HTTP latency summaries and CLI/API settings. Not available in published v0.3.0. Use a source checkout for the candidate examples below; an unversioned `npx netblip` uses an installed or registry package, not this checkout. See [release-readiness evidence](https://github.com/brynmrk/netblip/blob/main/docs/QUALITY_RELEASE_READINESS.md).
 
 ## Install
 
@@ -67,6 +67,21 @@ npx netblip@0.3.0 --measurement-mode fixed
 
 See [adaptive configuration](#adaptive-configuration) for all limits.
 
+### Connection quality CLI (development candidate only)
+
+From the repository checkout, not the published v0.3.0 executable:
+
+```bash
+node bin/cli.js --adaptive --connection-quality --duration-ms 1500 --max-download-bytes 2097152 --max-upload-bytes 2097152
+node bin/cli.js --adaptive --connection-quality --only latency,download
+node bin/cli.js --measurement-mode fixed --no-connection-quality
+node bin/cli.js --adaptive --connection-quality --save
+node bin/cli.js --history
+node bin/cli.js --adaptive --connection-quality --watch 60 --alert-below 10
+```
+
+Quality is disabled by default and requires adaptive mode when enabled. The last command saves complete measurements and retains the download-only alert; it does not introduce a quality threshold. Use the smaller budgets in the first command for metered links and adjust watch frequency. Quality output reports idle and selected load-phase HTTP latency, successful/attempted/failed/discarded counts, and a signed latency increase or an explicit reason it is unavailable. No letter grade or packet-loss estimate. See [quality configuration and results](#connection-quality-configuration-development-candidate).
+
 ### Providers
 
 | Provider | Download | Upload | Latency | Notes |
@@ -111,6 +126,7 @@ Numbers are examples. `download` and `upload` are in Mbps; latency values are in
 | `uploadSizeMB` | `10` | Fixed-mode upload payload in MiB; 1 byte–100 MiB (still validated in adaptive mode) |
 | `measurementMode` | `fixed` | `fixed` or `adaptive` |
 | `adaptive` | See below | Per-field throughput settings |
+| `connectionQuality` (candidate only) | Disabled | Per-field adaptive-only quality settings; see below |
 | `providerTimeoutMs` | `15000` | Provider discovery deadline |
 | `latencyTimeoutMs` | `15000` | Deadline for the **entire** latency batch |
 | `downloadTimeoutMs` | `60000` | Download deadline including response body |
@@ -213,7 +229,7 @@ npx netblip --watch 60 --alert-below 10
 
 Watch mode runs the full test repeatedly, **always saves successful results**, and reports a rolling summary after a successful attempt numbered 5, 10, 15, and so on, provided at least five history entries exist. SIGINT/SIGTERM cancel the active test or interval wait where the platform delivers those signals. Windows forced termination is not graceful cancellation. Watch intervals have a 10-second minimum.
 
-**Bandwidth warning:** At a 60-second start-to-start interval (up to 1,440 runs/day), default fixed Cloudflare payload is approximately 25 MB down + 10 MiB up per run (~51.1 GB/day). Default adaptive budgets are 50 MiB download + 20 MiB attempted upload per run (70 MiB, ~98.4 GiB/day). Warmup shares these budgets. These are application payload estimates, not hard wire-traffic caps: buffering, protocol overhead, latency/discovery requests and failed transfers can add traffic. Runs do not overlap; slow runs reduce frequency. Use smaller budgets or longer intervals on metered connections.
+**Bandwidth warning:** At a 60-second start-to-start interval (up to 1,440 runs/day), default fixed Cloudflare payload is approximately 25 MB down + 10 MiB up per run (~51.1 GB/day). Default adaptive budgets are 50 MiB download + 20 MiB attempted upload per run (70 MiB, ~98.4 GiB/day). Warmup shares these budgets. These are application payload estimates, not hard wire-traffic caps: buffering, protocol overhead, latency/discovery requests and failed transfers can add traffic. Candidate quality-enabled watch adds up to 64 loaded probes per full run at the default cap (128 at the maximum cap), in addition to the existing idle batch; at 1,440 runs/day that is up to 92,160 additional requests/day at defaults, not a bandwidth estimate. Short windows often use fewer. Runs do not overlap; slow runs reduce frequency. Use smaller budgets or longer intervals on metered connections.
 
 ## Contributing and security
 
@@ -246,6 +262,56 @@ Configuration precedence is defaults, JSON file, environment, runtime/CLI; adapt
 | maxUploadBytes | --max-upload-bytes | MAX_UPLOAD_BYTES | 20971520 | 1–104857600 |
 | maxUploadProbeBytes | --max-upload-probe-bytes | MAX_UPLOAD_PROBE_BYTES | 8388608 | 1–8388608 |
 
-All values are integers. Duration plus warmup must be strictly below each selected throughput stage timeout. `uploadSizeMB` affects only fixed measurement. Unknown adaptive keys are rejected; adaptive settings are validated even in fixed mode. Adaptive endpoint overrides must be HTTP(S) URLs without embedded username/password. Warmup shares byte and request limits (128 per stage) and timeout but contributes neither bytes nor elapsed time to the measured result. Each stage stops at its duration, byte budget or 128-request limit, whichever comes first. Mbps is aggregate measured bytes × 8 / measured elapsed seconds / 1,000,000, rounded once; elapsed time includes measured-phase probe preparation, request/response time and gaps (including between-probe cleanup), but excludes warmup and cleanup after the measured stop where a stop time has been recorded. No outlier removal. A stage with no positive measured sample rejects with NETBLIP_NO_SAMPLE. Adaptive download requires HTTP 200, a readable identity-encoded body and no Content-Range; it counts consumed bytes, not wire traffic. Adaptive upload uses native HTTP(S), requires HTTP 2xx acknowledgement after local request completion and reserves attempted bytes before dispatch. Upload counts HTTP-acknowledged payload after local request completion, not guaranteed remote receipt. These are application goodput estimates, not link capacity. Cloudflare download sizes are bounded; Fast signed URLs and custom URLs are preserved. Fast upload uses Cloudflare unless overridden. Unexpected HTTP/protocol/transport failures reject the stage; no mid-stage provider switching or application retries. Live provider compatibility was validated on Node.js 18 and 24 on GitHub-hosted and residential ARM64 Linux networks ([#66](https://github.com/brynmrk/netblip/issues/66)); earlier Fast discovery timeouts were not reproduced under the default deadline, and their root cause remains unconfirmed.
+All values are integers. The effective per-request upload cap is the smaller of `maxUploadProbeBytes` and `maxUploadBytes`; saved methodology records that effective cap. Duration plus warmup must be strictly below each selected throughput stage timeout. `uploadSizeMB` affects only fixed measurement. Unknown adaptive keys are rejected; adaptive settings are validated even in fixed mode. Adaptive endpoint overrides must be HTTP(S) URLs without embedded username/password. Warmup shares byte and request limits (128 per stage) and timeout but contributes neither bytes nor elapsed time to the measured result. Each stage stops at its duration, byte budget or 128-request limit, whichever comes first. Mbps is aggregate measured bytes × 8 / measured elapsed seconds / 1,000,000, rounded once; elapsed time includes measured-phase probe preparation, request/response time and gaps (including between-probe cleanup), but excludes warmup and cleanup after the measured stop where a stop time has been recorded. No outlier removal. A stage with no positive measured sample rejects with NETBLIP_NO_SAMPLE. Adaptive download requires HTTP 200, a readable identity-encoded body and no Content-Range; it counts consumed bytes, not wire traffic. Adaptive upload uses native HTTP(S), requires HTTP 2xx acknowledgement after local request completion and reserves attempted bytes before dispatch. Upload counts HTTP-acknowledged payload after local request completion, not guaranteed remote receipt. These are application goodput estimates, not link capacity. Cloudflare download sizes are bounded; Fast signed URLs and custom URLs are preserved. Fast upload uses Cloudflare unless overridden. Unexpected HTTP/protocol/transport failures reject the stage; no mid-stage provider switching or application retries. Live provider compatibility was validated on Node.js 18 and 24 on GitHub-hosted and residential ARM64 Linux networks ([#66](https://github.com/brynmrk/netblip/issues/66)); earlier Fast discovery timeouts were not reproduced under the default deadline, and their root cause remains unconfirmed.
 
-Saved adaptive entries contain methodology version, effective settings, actual provider and endpoint categories, never endpoint URLs or tokens. Fast discovery separately caches an accepted API token locally in `~/.netblip/fast-token-cache.json` (24-hour freshness window; stale fallback is possible). Avoid sharing config files, cache files or unsanitized diagnostic output containing endpoint credentials or signed URLs. Returned results are unchanged. Trends and watch summaries use the latest methodology cohort; legacy entries are fixed and retain their historical grouping (not necessarily comparable across providers). Adaptive cohorts match actual provider, methodology version, effective duration/warmup/byte/probe settings, latency samples and endpoint categories. Watch selects the cohort before taking up to five latest entries. Unknown or invalid adaptive metadata is isolated to the latest entry. CLI reports excluded counts when adaptive history exists. Custom adaptive endpoints are not comparable across runs and use only the latest entry. Existing history needs no migration.
+Saved adaptive entries contain methodology version, effective settings, actual provider and endpoint categories, never endpoint URLs or tokens. Fast discovery separately caches an accepted API token locally in `~/.netblip/fast-token-cache.json` (24-hour freshness window; stale fallback is possible). Avoid sharing config files, cache files or unsanitized diagnostic output containing endpoint credentials or signed URLs. Quality-disabled results retain the published result shape. Candidate quality-enabled full runs save version-2 methodology and a sanitized quality object (see below). Trends and watch summaries use the latest methodology cohort; legacy entries are fixed and retain their historical grouping (not necessarily comparable across providers). Quality-disabled adaptive v1 cohorts match actual provider, methodology version, effective duration/warmup/byte/probe settings, latency samples and endpoint categories. Quality-enabled v2 cohorts never mix with fixed or v1; compatible built-in Cloudflare runs additionally match effective quality settings, observer method and path categories. Quality-enabled Fast and custom endpoints remain single-run cohorts. Watch selects the cohort before taking up to five latest entries. Unknown or invalid adaptive methodology is isolated to the latest entry. Complete quality-bearing records with unrecognized metadata may retain their legacy throughput/latency summary, but no quality aggregate. CLI reports excluded counts when adaptive or quality history exists, if a complete comparable history summary can be produced. Custom adaptive endpoints are not comparable across runs and use only the latest entry. Existing history needs no migration.
+
+## Connection quality configuration (development candidate)
+
+The published v0.3.0 package does not support these settings. From a source checkout:
+
+```js
+import { speedtest, loadHistory, computeTrends } from './src/index.js'
+
+const result = await speedtest({
+	measurementMode: 'adaptive',
+	adaptive: {
+		durationMs: 1500,
+		maxDownloadBytes: 2097152,
+		maxUploadBytes: 2097152,
+		maxUploadProbeBytes: 262144,
+	},
+	latencySamples: 5,
+	connectionQuality: {
+		enabled: true,
+		sampleIntervalMs: 250,
+		probeTimeoutMs: 1000,
+		maxProbesPerStage: 32,
+	},
+	saveHistory: true,
+})
+console.log(result.quality)
+// Pass the same explicit historyFile path to loadHistory(path) if configured in JSON/API.
+console.log(computeTrends(loadHistory())?.quality)
+```
+
+Use the same nested object in the candidate JSON config. These fields merge individually (defaults, selected config file, environment, runtime/explicit CLI):
+
+| API/JSON key | Default | Inclusive range | CLI | Environment |
+| --- | --- | --- | --- | --- |
+| enabled | false | boolean | --connection-quality / --no-connection-quality | NETBLIP_QUALITY_ENABLED |
+| sampleIntervalMs | 250 | 100–5000 ms | --quality-interval-ms | NETBLIP_QUALITY_INTERVAL_MS |
+| probeTimeoutMs | 1000 | 100–5000 ms | --quality-probe-timeout-ms | NETBLIP_QUALITY_PROBE_TIMEOUT_MS |
+| maxProbesPerStage | 32 | 1–64 | --quality-max-probes | NETBLIP_QUALITY_MAX_PROBES |
+
+Integer fields require integers in API/JSON and decimal integer strings in CLI/environment. Boolean env values are exact 0/1/true/false. Every supplied quality field must be valid even when overridden or disabled; unknown keys and duplicate/conflicting flags reject. Numeric settings do not enable quality or change measurement mode. Explicitly disable quality before selecting fixed if another layer enables it. No extra stage is inserted; progress events and stage order are unchanged.
+
+Enabled runs add `quality` to the existing result, with version 1, unit ms, probeEndpoint, probeMethod, and selected `idle`, `download`, `upload` summaries. The top-level latency uses the same idle observations with existing integer rounding; quality summaries use hundredths of a millisecond where representable. An unavailable quality metric is null, not zero. A phase needs at least three successful observations for avgMs, minMs, maxMs, p50Ms, p95Ms and jitterMs; p50/p95 are nearest-rank percentiles, jitter is mean absolute deviation from the mean, not packet loss. The loaded-minus-earlier-idle delta is signed and computed from unrounded means, only for comparable same-run observer identity/method; no idle or insufficient/unsupported data yields a null delta with a status. A negative delta is a valid observation, not proof that load improved the link.
+
+HTTP elapsed probe timing includes client scheduling, DNS/TCP/TLS when needed, connection-pool and server delays. HEAD measures validated headers; Netflix CDN probes require a strict one-byte range response and EOF. No redirect retries. Download observations occur only after accepted payload progress during a measured request; upload observes the local submitted/connected-to-finish interval, not server receipt or the later acknowledgement wait. Warmup and between-request gaps do not qualify. Fast upload normally loads Cloudflare while probing Netflix; custom paths are unknown, and even same-provider categories do not prove the same route or server. The measurement may not saturate a link. Three samples give a coarse p95; short loads can yield no valid loaded observations without a throughput error.
+
+Probe overhead is separate from goodput: up to one outstanding probe per invocation (including cleanup), no catch-up burst, at most 100 idle plus 64 per load stage, no probe request body, and zero HEAD/one range accepted response bytes per successful probe. HTTP/TLS headers, connection setup and rejected or buffered traffic are not bounded by that accepted-byte count. Probes do not extend planned or hard measurement deadlines. A loaded probe failure alone does not fail successful throughput; all idle probes failing still rejects the measurement. No successful full result means no history append.
+
+History requires all stages. Old files need no migration. `computeTrends` adds quality only for recognized v2 cohorts: per-phase valid-run counts and equal-run means of reported metrics, not pooled percentiles; loaded phases also expose valid delta counts/means. Unknown/malformed metadata isolates a record and invalid phase/delta data is excluded. Fast/custom v2 remain singleton cohorts, even with matching settings. Watch selects the latest cohort before taking its last five entries and does not mix enabled/disabled runs. No quality grades or direction classifications. Raw signed URLs, samples and credentials are not stored in quality metadata; provider token cache and user configuration remain separate.
+
+Detailed [quality API, configuration and output](https://github.com/brynmrk/netblip/blob/main/docs/CONNECTION_QUALITY.md), [approved measurement contract](https://github.com/brynmrk/netblip/blob/main/docs/CONNECTION_QUALITY_CONTRACT.md), and [bounded live validation](https://github.com/brynmrk/netblip/blob/main/docs/QUALITY_LIVE_VALIDATION.md) are maintained in the repository (the current npm files allowlist includes runtime source, executable and example config, not the docs directory). The development candidate has 44 accepted live/injected/native scenario executions on Linux x64/ARM64 Node 18/24; this is compatibility evidence, not a throughput accuracy benchmark or proof of leak-free behavior.

@@ -1,6 +1,6 @@
 # Connection quality measurement contract (v0.4.0)
 
-Design for [#78](https://github.com/brynmrk/netblip/issues/78); implementation is gated on review and merge of this document. Baseline: v0.3.0 at main `9d2bb7f`. The following is the proposed normative contract for #79–87, not a description of currently shipped behavior. Changes to this contract require an explicit reviewed amendment before implementation.
+Approved design for [#78](https://github.com/brynmrk/netblip/issues/78), accepted at `b41663738001c1c04c0d93a8e7eca8c3f9ba4c23`. Original design baseline: v0.3.0 at main `9d2bb7f`. The normative contract below governs #79–87; implementation and evidence for #78–86 are recorded in [release readiness](./QUALITY_RELEASE_READINESS.md). It describes the development candidate, not published v0.3.0 behavior. Changes to the contract require an explicit reviewed amendment before implementation.
 
 ## 1. Scope and terminology
 
