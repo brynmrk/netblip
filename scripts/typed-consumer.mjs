@@ -24,8 +24,22 @@ assert.notEqual(workspace, root)
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NETBLIP_|NODE_OPTIONS$|NODE_PATH$|NPM_CONFIG_)/i.test(key)))
 Object.assign(env, { HOME: workspace, USERPROFILE: workspace, NETBLIP_CONFIG: join(workspace, 'config.json'), npm_config_cache: join(workspace, 'npm-cache'), npm_config_userconfig: join(workspace, 'empty.npmrc'), npm_config_globalconfig: join(workspace, 'global.npmrc') })
 const npmCli = process.env.npm_execpath
-function run(executable, args, cwd, timeout = 60000) {
-	return exec(executable, args, { cwd, env, timeout, maxBuffer: 16 * 1024 * 1024 })
+function reportFailure(error, label) {
+	console.error(label + ' failed (exit ' + error.code + ', signal ' + error.signal + ')')
+	// Print subprocess output directly: Node's error inspection truncates
+	// long traceResolution strings before the actual compiler diagnostics.
+	const output = [error.stdout, error.stderr].filter(Boolean).join('\n')
+	const diagnostics = output.split(/\r?\n/).filter(line => /\b(?:error|warning) TS\d+\b/i.test(line))
+	for (const diagnostic of diagnostics) console.error(diagnostic)
+	if (output) console.error(output)
+}
+async function run(executable, args, cwd, timeout = 60000, expectedFailure = false) {
+	try {
+		return await exec(executable, args, { cwd, env, timeout, maxBuffer: 16 * 1024 * 1024 })
+	} catch (error) {
+		if (!expectedFailure) reportFailure(error, executable + ' ' + args.join(' '))
+		throw error
+	}
 }
 function npm(args, cwd) {
 	assert.ok(npmCli, 'Invoke via npm --prefix tests/types run packed')
@@ -62,7 +76,7 @@ async function prepare() {
 	const bin = typeof compilerManifest.bin === 'string' ? compilerManifest.bin : compilerManifest.bin.tsc
 	assert.ok(bin)
 	const tscPath = join(compiler, 'node_modules', 'typescript', bin)
-	function tsc(args, cwd) { return run(process.execPath, [tscPath, ...args], cwd) }
+	function tsc(args, cwd, expectedFailure = false) { return run(process.execPath, [tscPath, ...args], cwd, 60000, expectedFailure) }
 	const v = await tsc(['--version'], workspace)
 	assert.equal(v.stdout.trim(), 'Version ' + version)
 	console.log(v.stdout.trim())
@@ -89,6 +103,7 @@ async function prepare() {
 	async function check(directory, label, module, moduleResolution, sources, types, extra = {}) {
 		const options = { ...baseConfig, module, moduleResolution, types, ...extra }
 		await json(join(directory, 'tsconfig.json'), { compilerOptions: options, files: sources })
+		console.log('Checking packed TypeScript ' + label + ' ' + moduleResolution + ' (' + version + ')')
 		const result = await tsc(['-p', 'tsconfig.json', '--listFiles', '--traceResolution', '--pretty', 'false'], directory)
 		const output = result.stdout + result.stderr
 		// listFiles proves that both actual installed declaration files are in
@@ -125,10 +140,18 @@ async function prepare() {
 	await tsc(['-p', 'tsconfig.json', '--pretty', 'false'], bare)
 	await rename(entry, backup)
 	try {
-		await assert.rejects(tsc(['-p', 'tsconfig.json', '--pretty', 'false'], bare), error => (error.code === 2 || error.code === 1) && /\bTS(?:7016|2307)\b/.test(error.stdout + error.stderr))
+		await assert.rejects(tsc(['-p', 'tsconfig.json', '--pretty', 'false'], bare, true), error => {
+			const matches = (error.code === 2 || error.code === 1) && /\bTS(?:7016|2307)\b/.test(error.stdout + error.stderr)
+			if (!matches) reportFailure(error, 'Unexpected missing-declaration diagnostic')
+			return matches
+		})
 		console.log('Missing declaration rejected (' + version + ')')
 		await writeFile(entry, 'export const speedtest: any\n')
-		await assert.rejects(tsc(['-p', 'tsconfig.json', '--pretty', 'false'], bare), error => (error.code === 2 || error.code === 1) && /\bTS2344\b/.test(error.stdout + error.stderr))
+		await assert.rejects(tsc(['-p', 'tsconfig.json', '--pretty', 'false'], bare, true), error => {
+			const matches = (error.code === 2 || error.code === 1) && /\bTS2344\b/.test(error.stdout + error.stderr)
+			if (!matches) reportFailure(error, 'Unexpected any-declaration diagnostic')
+			return matches
+		})
 		console.log('Any declaration rejected (' + version + ')')
 	} finally {
 		await rm(entry, { force: true })
