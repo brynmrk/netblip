@@ -117,6 +117,22 @@ jobs:
           tar -xOzf "${archives[0]}" package/LICENSE > "$package_dir/LICENSE"
           cmp LICENSE "$package_dir/LICENSE"
 
+      - name: Verify published registry signature and inspect provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node --input-type=module -e "import { publishedVersion } from './scripts/published-baseline.mjs'; console.log(publishedVersion)")"
+          consumer_dir="$(mktemp -d)"
+          trap 'rm -rf "$consumer_dir"' EXIT
+          cd "$consumer_dir"
+          npm init -y >/dev/null
+          npm install --ignore-scripts --save-exact --registry=https://registry.npmjs.org "netblip@$version"
+          signature_output="$(npm audit signatures --registry=https://registry.npmjs.org)"
+          printf '%s\n' "$signature_output"
+          grep -F '1 package has a verified registry signature' <<< "$signature_output"
+          grep -F '1 package has a verified attestation' <<< "$signature_output"
+          npm audit signatures --json --include-attestations --registry=https://registry.npmjs.org
+
   typed-consumer:
     name: Packed TypeScript (${{ matrix.os }}, ${{ matrix.compiler }})
     runs-on: ${{ matrix.os }}
@@ -152,9 +168,44 @@ jobs:
         if: ${{ always() }}
         run: rm -rf -- "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}"
 
+  published-typed-consumer:
+    name: Published TypeScript (${{ matrix.os }}, ${{ matrix.compiler }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        compiler: ['5.9.3', '7.1.2']
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prepare strict registry consumers
+        run: npm --prefix tests/types run packed -- prepare "${{ matrix.compiler }}" "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}-published" --published
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+      - name: Run emitted ESM on Node 18
+        run: npm --prefix tests/types run packed -- smoke "${{ matrix.compiler }}" "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}-published" 18 --published
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run emitted ESM on Node 24
+        run: npm --prefix tests/types run packed -- smoke "${{ matrix.compiler }}" "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}-published" 24 --published
+      - name: Clean typed consumer workspace
+        if: ${{ always() }}
+        run: rm -rf -- "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}-published"
+
   required-tests:
     name: Node.js tests
-    needs: [test, windows, package, audit, typed-consumer]
+    needs: [test, windows, package, audit, typed-consumer, published-typed-consumer]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -167,4 +218,5 @@ jobs:
           AUDIT_RESULT: ${{ needs.audit.result }}
           PACKAGE_RESULT: ${{ needs.package.result }}
           TYPED_RESULT: ${{ needs.typed-consumer.result }}
-        run: test "$TEST_RESULT" = success && test "$WINDOWS_RESULT" = success && test "$PACKAGE_RESULT" = success && test "$AUDIT_RESULT" = success && test "$TYPED_RESULT" = success
+          PUBLISHED_TYPED_RESULT: ${{ needs.published-typed-consumer.result }}
+        run: test "$TEST_RESULT" = success && test "$WINDOWS_RESULT" = success && test "$PACKAGE_RESULT" = success && test "$AUDIT_RESULT" = success && test "$TYPED_RESULT" = success && test "$PUBLISHED_TYPED_RESULT" = success

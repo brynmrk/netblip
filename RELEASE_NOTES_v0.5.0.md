@@ -1,6 +1,6 @@
 # NetBlip v0.5.0 — Library and developer experience
 
-**Release candidate — preparation authorized, publication pending.** Published v0.4.0 remains the independently verified runtime-only baseline. These notes describe the planned stable v0.5.0 artifact, not a completed publication or provenance claim.
+**Published and independently registry/provenance verified.** v0.5.0 ships the typed ESM package; published v0.4.0 remains the historical runtime-only release.
 
 ## Highlights
 
@@ -11,7 +11,7 @@
 
 ## Installation and migration
 
-Until publication is independently verified, pack the reviewed v0.5.0 checkout with `npm pack --ignore-scripts` and install the resulting `netblip-0.5.0.tgz` into a separate ESM consumer. After verification, install the exact registry version:
+Install the exact published registry version:
 
 ```sh
 npm install netblip@0.5.0
@@ -34,4 +34,8 @@ The public type contract deliberately models optional metrics and phase summarie
 
 All seven children of [#103](https://github.com/brynmrk/netblip/issues/103) accepted; [#110 final acceptance](https://github.com/brynmrk/netblip/issues/110#issuecomment-7896163437) at main `d5021b9fde77632e55fc6c4919d88a13c9c75ce9` and [CI 50690851726](https://github.com/brynmrk/netblip/actions/runs/50690851726) passed 12/12 jobs, 1,860 native tests, four candidate identity checks, 12 bare checks, 24 native signal checks, 16 emitted compilations and executions, eight fault-injection rejections, 72 assertions, 75 negative type cases, 24 documentation groups (144 source-file compilations), four JSON validations and all retained smoke and audit gates. Candidate inventory 25 files versus published baseline 23; LICENSE included. Runtime/CLI source matches v0.4.0 byte-for-byte. These are implementation-readiness results, not the final versioned release PR's CI.
 
-The release PR must pass the same gates at candidate version 0.5.0 while retaining the exact published 0.4.0 baseline. Separate merge authorization, exact post-merge CI, tag/publication approval, registry signature/provenance and actual published typed consumer verification remain mandatory. See [readiness audit](./docs/TYPESCRIPT_RELEASE_READINESS.md) and [release checklist](./RELEASE.md).
+The release PR passed full review and CI at the original v0.4.0 comparison pin. See [publication evidence and finalization gates](./RELEASE.md#v050-publication-verification-and-finalization) and [readiness audit](./docs/TYPESCRIPT_RELEASE_READINESS.md).
+
+## Publication evidence
+
+Published December 21, 2026 UTC (GitHub release created December 20 at 23:59:51 UTC) from commit `c5b6c04715bd9b822a441e7468acf48779b439be` ([release](https://github.com/brynmrk/netblip/releases/tag/v0.5.0)). [Release-preparation acceptance](https://github.com/brynmrk/netblip/pull/118#issuecomment-7896456140) and [exact-main CI 50692867469](https://github.com/brynmrk/netblip/actions/runs/50692867469) passed 12/12 jobs, 372 native tests per environment (1,860 total), all typed, smoke and audit gates. [Fresh preflight](https://github.com/brynmrk/netblip/pull/118#issuecomment-7897031515) and [Trusted Publisher readback](https://github.com/brynmrk/netblip/pull/118#issuecomment-7896986389) preceded the release. [Trusted Publishing run 50697909383](https://github.com/brynmrk/netblip/actions/runs/50697909383) completed successfully, published `netblip@0.5.0` with public access and `latest`, generated signed GitHub Actions provenance and recorded [Sigstore log index 4519031402](https://search.sigstore.dev/?logIndex=4519031402). The maintainer independently queried the official registry: exact version and latest 0.5.0, matching gitHead, 25 files, 153532 unpacked bytes, SHA-1 `75066221dda8e6f11f24784d80add797a1feb031`, SRI `sha512-Qa6PZ5gvDlyEVs7BJZL5XKDzeYszeSTYPIAIi4I4EFwbG6zk6lO0QZVWPoacXf2qyBbyic/5ef+r2iSGWKipCg==`, registry signatures and [SLSA v1 attestation](https://registry.npmjs.org/-/npm/v1/attestations/netblip@0.5.0). Clean exact install with scripts disabled added one package; npm reported zero vulnerabilities, one package with verified registry signature and one with verified attestation. These are maintainer-supplied terminal results, not a separate direct registry query by the PR author. The detailed attestation subject/source fields and full registry-installed runtime/typed consumer checks must be inspected in finalization CI before merge acceptance; #103 stays open until exact-main post-merge verification.

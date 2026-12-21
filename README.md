@@ -6,7 +6,7 @@
 
 **Zero runtime dependencies.** v0.5.0 also has zero root development dependencies; pinned compiler tooling lives in isolated test fixtures. No API key or account is required for the built-in measurement providers. NetBlip makes requests to those providers; they can observe normal request information such as your IP address. NetBlip does not include a separate analytics/telemetry service.
 
-**Version guide:** [v0.4.0](https://www.npmjs.com/package/netblip/v/0.4.0) is published and supports opt-in adaptive connection quality, but does not include first-party TypeScript declarations. v0.5.0 introduces first-party TypeScript declarations and stable configuration examples without changing the JavaScript engine. This versioned candidate awaits separate merge and publication approval; the last independently verified registry release is v0.4.0. [v0.3.0](https://www.npmjs.com/package/netblip/v/0.3.0) supports adaptive measurements without quality; v0.2.3 supports fixed measurements only.
+**Version guide:** [v0.5.0](https://www.npmjs.com/package/netblip/v/0.5.0) is published and independently registry/provenance verified; it includes first-party TypeScript declarations and stable configuration examples without changing the JavaScript engine. [v0.4.0](https://www.npmjs.com/package/netblip/v/0.4.0) supports opt-in adaptive connection quality without declarations; [v0.3.0](https://www.npmjs.com/package/netblip/v/0.3.0) supports adaptive measurements without quality; v0.2.3 supports fixed measurements only.
 
 **Connection quality:** [Opt-in connection quality](https://github.com/brynmrk/netblip/blob/main/docs/CONNECTION_QUALITY.md) documents the adaptive HTTP latency summaries and CLI/API settings. v0.4.0 is published and independently verified; see [release-readiness evidence](https://github.com/brynmrk/netblip/blob/main/docs/QUALITY_RELEASE_READINESS.md) and [publication acceptance](https://github.com/brynmrk/netblip/pull/101#issuecomment-7881173707).
 
@@ -57,27 +57,27 @@ The **latency measurement is an HTTP request round-trip time**, not an ICMP ping
 
 ### Adaptive CLI
 
-Run the published version as shown below. From a development checkout, replace `npx netblip@0.4.0` with `node bin/cli.js`.
+Run the published version as shown below. From a development checkout, replace `npx netblip@0.5.0` with `node bin/cli.js`.
 
 ```bash
-npx netblip@0.4.0 --adaptive --duration-ms 5000 --warmup-duration-ms 1000
-npx netblip@0.4.0 --adaptive --only download --max-download-bytes 1048576
-npx netblip@0.4.0 --measurement-mode fixed
+npx netblip@0.5.0 --adaptive --duration-ms 5000 --warmup-duration-ms 1000
+npx netblip@0.5.0 --adaptive --only download --max-download-bytes 1048576
+npx netblip@0.5.0 --measurement-mode fixed
 ```
 
 See [adaptive configuration](#adaptive-configuration) for all limits.
 
 ### Connection quality CLI
 
-Use the published v0.4.0 executable (from a source checkout, substitute `node bin/cli.js`):
+Use the published v0.5.0 executable (from a source checkout, substitute `node bin/cli.js`):
 
 ```bash
-npx netblip@0.4.0 --adaptive --connection-quality --duration-ms 1500 --max-download-bytes 2097152 --max-upload-bytes 2097152
-npx netblip@0.4.0 --adaptive --connection-quality --only latency,download
-npx netblip@0.4.0 --measurement-mode fixed --no-connection-quality
-npx netblip@0.4.0 --adaptive --connection-quality --save
-npx netblip@0.4.0 --history
-npx netblip@0.4.0 --adaptive --connection-quality --watch 60 --alert-below 10
+npx netblip@0.5.0 --adaptive --connection-quality --duration-ms 1500 --max-download-bytes 2097152 --max-upload-bytes 2097152
+npx netblip@0.5.0 --adaptive --connection-quality --only latency,download
+npx netblip@0.5.0 --measurement-mode fixed --no-connection-quality
+npx netblip@0.5.0 --adaptive --connection-quality --save
+npx netblip@0.5.0 --history
+npx netblip@0.5.0 --adaptive --connection-quality --watch 60 --alert-below 10
 ```
 
 Quality is disabled by default and requires adaptive mode when enabled. The last command saves complete measurements and retains the download-only alert; it does not introduce a quality threshold. Use the smaller budgets in the first command for metered links and adjust watch frequency. Quality output reports idle and selected load-phase HTTP latency, successful/attempted/failed/discarded counts, and a signed latency increase or an explicit reason it is unavailable. No letter grade or packet-loss estimate. See [quality configuration and results](#connection-quality-configuration).
@@ -117,7 +117,7 @@ Numbers are examples. `download` and `upload` are in Mbps; latency values are in
 
 ### TypeScript (v0.5.0)
 
-Published v0.4.0 remains JavaScript-only as shipped. For the typed v0.5.0 candidate, install a local `netblip-0.5.0.tgz` made with `npm pack --ignore-scripts`. After v0.5.0 is published and verified, `npm install netblip@0.5.0` installs the typed package from the registry. Do not assume unversioned npm installation already includes types. Use native ESM, a consumer with `"type": "module"`, and type-only imports for interfaces and aliases. See the [typed library guide](https://github.com/brynmrk/netblip/blob/main/docs/TYPESCRIPT_USAGE.md) for local tarball installation, strict tsconfig settings, validated compiler versions, cancellation, history and quality examples.
+Install the published typed package with `npm install netblip@0.5.0`. Published v0.4.0 remains JavaScript-only as shipped. Use native ESM, a consumer with `"type": "module"`, and type-only imports for interfaces and aliases. See the [typed library guide](https://github.com/brynmrk/netblip/blob/main/docs/TYPESCRIPT_USAGE.md) for registry/local tarball installation, strict tsconfig settings, validated compiler versions, cancellation, history and quality examples.
 
 <!-- typed-example: fixed -->
 ```ts
@@ -271,7 +271,7 @@ npm ci
 npm test
 ```
 
-GitHub Actions runs the native `node:test` suite on Ubuntu (Node.js 18, 22, 24) and Windows (Node.js 18, 24), with watch-mode smoke tests, package validation and npm security audits. Tests use mocked responses and local loopback servers, including isolated packed and published-baseline installations (`npm run test:packed` and `npm run test:packed -- --published`). The v0.5.0 candidate also has a required packed TypeScript matrix (5.9.3 and 7.1.2 on Ubuntu/Windows Node 24 hosts, Node16/NodeNext/Bundler resolution and emitted ESM on Node 18/24). Compiler tooling is isolated from the dependency-free root package. Passing tests are not a guarantee of real-world throughput accuracy.
+GitHub Actions runs the native `node:test` suite on Ubuntu (Node.js 18, 22, 24) and Windows (Node.js 18, 24), with watch-mode smoke tests, package validation and npm security audits. Tests use mocked responses and local loopback servers, including isolated packed and published-baseline installations (`npm run test:packed` and `npm run test:packed -- --published`). The packed candidate and exact published baseline also have required TypeScript matrices (5.9.3 and 7.1.2 on Ubuntu/Windows Node 24 hosts, Node16/NodeNext/Bundler resolution and emitted ESM on Node 18/24). Compiler tooling is isolated from the dependency-free root package. Passing tests are not a guarantee of real-world throughput accuracy.
 
 ## License
 
@@ -279,7 +279,7 @@ GitHub Actions runs the native `node:test` suite on Ubuntu (Node.js 18, 22, 24) 
 
 ## Adaptive configuration
 
-Fixed mode remains the default. With v0.4.0 installed, import `speedtest` from `netblip` (or `./src/index.js` in a development checkout) and call `speedtest({ measurementMode: 'adaptive', adaptive: { durationMs: 5000, warmupDurationMs: 1000 } })`. `--measurement-mode fixed` explicitly selects fixed mode.
+Fixed mode remains the default. With v0.5.0 installed, import `speedtest` from `netblip` (or `./src/index.js` in a development checkout) and call `speedtest({ measurementMode: 'adaptive', adaptive: { durationMs: 5000, warmupDurationMs: 1000 } })`. `--measurement-mode fixed` explicitly selects fixed mode.
 
 Configuration precedence is defaults, JSON file, environment, runtime/CLI; adaptive fields merge individually. Set `NETBLIP_MEASUREMENT_MODE` to fixed or adaptive. Adaptive options:
 
