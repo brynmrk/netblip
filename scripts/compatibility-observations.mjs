@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, readFile, writeFile, rm } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { mkdir, realpath, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
@@ -33,7 +32,7 @@ const config = join(root, 'explicit.json')
 const local = join(root, 'netblip.config.json')
 const home = join(homedir(), '.netbliprc')
 const cache = join(homedir(), '.netblip', 'fast-token-cache.json')
-assert.equal(homedir(), root, 'Isolated home required')
+assert.equal(await realpath(homedir()), await realpath(root), 'Isolated home required')
 function resetEnv(overrides = {}) {
 	for (const key of Object.keys(process.env)) if (/^NETBLIP_/i.test(key)) delete process.env[key]
 	Object.assign(process.env, overrides)
@@ -224,6 +223,12 @@ if (process.argv.includes('--shape-only')) {
 	process.exit(0)
 }
 await measure('fixed-partial-order', { ...options, stages: ['upload', 'latency'] })
+await setConfig({ ...options, latencySamples: 2, uploadSizeMB: 2 / 1024 })
+Object.assign(process.env, { NETBLIP_LATENCY_SAMPLES: '4', NETBLIP_UPLOAD_SIZE_MB: String(3 / 1024) })
+await measure('public-layer-precedence', { latencySamples: 1, uploadSizeMB: 1 / 1024, stages: ['latency', 'upload'] })
+assert.equal(result['public-layer-precedence'].requests.filter(r => r.method === 'HEAD').length, 1)
+assert.equal(result['public-layer-precedence'].requests.find(r => r.method === 'POST').bytes, 1024)
+await setConfig()
 await measure('adaptive-full', { ...options, ...adaptive })
 await measure('quality-idle-only', { ...options, ...quality, stages: ['latency'] })
 for (const [name, mode] of [['fixed', {}], ['v1', adaptive], ['v2', quality]]) {
@@ -241,6 +246,12 @@ await rm(cache, { force: true })
 globalThis.compatibilityFastMode = 'fallback'
 await measure('fast-fallback-upload', { ...options, provider: 'fast', stages: ['upload'] })
 await measure('fast-fallback-partial', { ...options, provider: 'fast', stages: ['latency'] })
+for (const name of ['fast-success-upload-override', 'fast-success-latency-only', 'fast-fallback-upload', 'fast-fallback-partial']) {
+	const value = result[name].result
+	assert.equal(value.provider, name.includes('fallback') ? 'cloudflare' : 'fast')
+	assert.equal(Object.hasOwn(value, '_uploadNote'), name.includes('upload'))
+}
+assert.equal(result['fast-success-upload-override'].requests.at(-1).url, options.uploadUrl)
 await rm(cache, { force: true })
 async function reject(name, input, expected) {
 	let error
@@ -258,6 +269,8 @@ await reject('download-no-sample', { ...options, ...adaptive, stages: ['download
 const abort = new AbortController()
 abort.abort('fixture-abort')
 await reject('preabort', { ...options, signal: abort.signal }, { code: 'NETBLIP_ABORTED', stage: 'provider', cause: 'fixture-abort' })
+const structural = { aborted: true, reason: 'structural-abort', addEventListener() {}, removeEventListener() {} }
+await reject('structural-preabort', { ...options, signal: structural }, { code: 'NETBLIP_ABORTED', stage: 'provider', cause: 'structural-abort' })
 const active = new AbortController()
 await reject('stage-abort', { ...options, signal: active.signal, stages: ['download'], onProgress: () => active.abort('stage-abort') }, { code: 'NETBLIP_ABORTED', stage: 'download', cause: 'stage-abort' })
 let callbackError

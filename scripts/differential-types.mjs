@@ -6,7 +6,7 @@ import { mkdir, readFile, writeFile, realpath } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
-export async function verifyTypeCompatibility({ root, workspace, bare, installed, npm, tsc, baseConfig, pairs, version }) {
+export async function verifyTypeCompatibility({ root, bare, installed, npm, tsc, baseConfig, pairs, version }) {
 	const reference = join(bare, 'candidate')
 	await mkdir(reference)
 	const { stdout } = await npm(['pack', '--json', '--ignore-scripts', '--pack-destination', reference], root)

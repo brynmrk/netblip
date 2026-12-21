@@ -114,8 +114,11 @@ async function cliObservations(consumer, base) {
 	await assert.rejects(readFile(historyPath), { code: 'ENOENT' })
 	const partial = await cli('partial', ['--provider', 'cloudflare', '--only', 'upload, latency'])
 	assert.ok(partial.markers.upload && partial.markers.latency && !partial.markers.download)
-	const fast = await cli('provider-fast', ['--provider', 'fast', '--only', 'latency'])
+	const fast = await cli('provider-fast', ['--provider', 'fast', '--only', 'latency'], 0, { NETBLIP_PROVIDER: 'cloudflare' })
 	assert.ok(fast.trace.observations.some(x => x.url === 'https://fast.com/'))
+	const cliLayer = await cli('cli-overrides-env-file', ['--provider', 'cloudflare', '--only', 'latency'], 0, { NETBLIP_PROVIDER: 'fast', NETBLIP_LATENCY_SAMPLES: '4' }, { provider: 'fast', latencySamples: 2 })
+	assert.equal(cliLayer.trace.observations.length, 4)
+	assert.ok(cliLayer.trace.observations.every(x => x.url === base + '/latency' && x.method === 'HEAD'))
 	await cli('fixed-save', ['--measurement-mode', 'fixed', '--save'])
 	const budgetFlags = ['--duration-ms', '3000', '--warmup-duration-ms', '0', '--max-download-bytes', '1024', '--max-upload-bytes', '1024', '--max-upload-probe-bytes', '1024']
 	await cli('adaptive-save', ['--adaptive', ...budgetFlags, '--save'])
