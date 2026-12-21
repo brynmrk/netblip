@@ -41,7 +41,7 @@ const publishedFiles = [
 	'src/watch-scheduler.js',
 ]
 const declarationFiles = ['src/index.d.ts', 'src/measurement-types.d.ts']
-const expectedFiles = [...publishedFiles, ...declarationFiles].sort()
+const expectedFiles = [...publishedFiles, ...declarationFiles, ...(baseline ? [] : ['src/persistence.js'])].sort()
 
 async function installedFiles(directory, prefix = '') {
 	const files = []
