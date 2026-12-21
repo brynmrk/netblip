@@ -112,7 +112,7 @@ Published December 20, 2026 from commit `6fbab4c2d7ab83ef2d6419627e97a42f4426ecb
 
 ## v1.0.0 — Production readiness
 
-[Tracker #120](https://github.com/brynmrk/netblip/issues/120) is authoritative for issue state and progress. The [planning audit and proposed acceptance policy](./docs/V1_PRODUCTION_READINESS_PLAN.md) records the exact starting baseline, gaps, proposed compatibility guarantees and shared regression gates. **Planning only:** implementation requires separate authorization, starting with acceptance of #121; release preparation and publication require separate approvals.
+[Tracker #120](https://github.com/brynmrk/netblip/issues/120) is authoritative for issue state and progress. The [proposed v1.x stability contract (#121)](./docs/V1_API_SUPPORT_CONTRACT.md) is under review. The [planning audit and proposed acceptance policy](./docs/V1_PRODUCTION_READINESS_PLAN.md) records the exact starting baseline, gaps, proposed compatibility guarantees and shared regression gates. **Planning only:** implementation requires separate authorization, starting with acceptance of #121; release preparation and publication require separate approvals.
 
 | Order | Issue | Deliverable | Depends on |
 | --- | --- | --- | --- |
