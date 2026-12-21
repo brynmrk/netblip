@@ -121,7 +121,7 @@ Published December 20, 2026 from commit `6fbab4c2d7ab83ef2d6419627e97a42f4426ecb
 | 3 | [#123](https://github.com/brynmrk/netblip/issues/123) | Maintained LTS/platform validation | #121 |
 | 4 | [#124](https://github.com/brynmrk/netblip/issues/124) | History/token-cache durability | #121, #122 |
 | 5 | [#125](https://github.com/brynmrk/netblip/issues/125) | Provider/config/diagnostic security | #121, #122 |
-| 6 | [#126](https://github.com/brynmrk/netblip/issues/126) | Bounded lifecycle and resource stability | #122, #123, #125 |
+| 6 | [#126](https://github.com/brynmrk/netblip/issues/126) | Bounded lifecycle and resource stability | #122, #123, #124, #125 |
 | 7 | [#127](https://github.com/brynmrk/netblip/issues/127) | Measurement methodology and bounded live providers | #123, #125, #126 |
 | 8 | [#128](https://github.com/brynmrk/netblip/issues/128) | Release/CI supply-chain enforcement | #121, #123, #125 |
 | 9 | [#129](https://github.com/brynmrk/netblip/issues/129) | Upgrade/operations/support docs | #121–128 |
