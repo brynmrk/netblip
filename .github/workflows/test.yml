@@ -35,6 +35,8 @@ jobs:
         run: npm run test:packed
       - name: Published baseline smoke test
         run: npm run test:packed -- --published
+      - name: Differential compatibility against verified registry artifact
+        run: npm run test:compatibility
       - name: Native watch mode smoke test
         run: node scripts/watch-smoke.cjs
 
@@ -62,6 +64,8 @@ jobs:
         run: npm run test:packed
       - name: Published baseline smoke test
         run: npm run test:packed -- --published
+      - name: Differential compatibility against verified registry artifact
+        run: npm run test:compatibility
       - name: Native watch mode smoke test
         run: node scripts/watch-smoke.cjs
       - name: Windows process and CLI smoke tests
