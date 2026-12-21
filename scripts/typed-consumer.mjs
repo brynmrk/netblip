@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { publishedVersion, publishedIntegrity } from './published-baseline.mjs'
+import { verifyTypeCompatibility } from './differential-types.mjs'
 import { promisify } from 'node:util'
 import { cp, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -227,6 +228,7 @@ async function prepare() {
 		await rm(entry, { force: true })
 		await rename(backup, entry)
 	}
+	if (published) await verifyTypeCompatibility({ root, workspace, bare, installed, npm, tsc, baseConfig, pairs, version })
 	for (const major of nodeMajors) {
 		const typesTool = join(workspace, 'node-types-' + major)
 		await installTool(join(tooling, 'node' + major), typesTool)

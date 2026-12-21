@@ -34,7 +34,6 @@ const local = join(root, 'netblip.config.json')
 const home = join(homedir(), '.netbliprc')
 const cache = join(homedir(), '.netblip', 'fast-token-cache.json')
 assert.equal(homedir(), root, 'Isolated home required')
-const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^NETBLIP_/i.test(key)))
 function resetEnv(overrides = {}) {
 	for (const key of Object.keys(process.env)) if (/^NETBLIP_/i.test(key)) delete process.env[key]
 	Object.assign(process.env, overrides)
@@ -57,11 +56,11 @@ if (process.argv.includes('--exports-only')) {
 
 resetEnv()
 observe('defaults', resolveConfig())
-assert.deepEqual(resolveConfig(), defaults)
 if (process.argv.includes('--defaults-only')) {
 	console.log(JSON.stringify(result))
 	process.exit(0)
 }
+assert.deepEqual(resolveConfig(), defaults)
 await writeFile(home, JSON.stringify({ latencySamples: 2 }))
 observe('home-config', resolveConfig().latencySamples)
 await writeFile(local, JSON.stringify({ latencySamples: 3 }))
@@ -220,6 +219,10 @@ async function measure(name, input) {
 	return actual
 }
 await measure('fixed-default', { ...options, latencySamples: 5 })
+if (process.argv.includes('--shape-only')) {
+	console.log(JSON.stringify(result))
+	process.exit(0)
+}
 await measure('fixed-partial-order', { ...options, stages: ['upload', 'latency'] })
 await measure('adaptive-full', { ...options, ...adaptive })
 await measure('quality-idle-only', { ...options, ...quality, stages: ['latency'] })
