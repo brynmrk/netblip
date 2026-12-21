@@ -21,6 +21,13 @@ export async function verifyTypeCompatibility({ root, bare, installed, npm, tsc,
 	const manifest = JSON.parse(await readFile(join(candidate, 'package.json'), 'utf8'))
 	assert.equal(manifest.version, JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version)
 	assert.deepEqual(manifest.exports, { '.': { types: './src/index.d.ts', default: './src/index.js' } })
+	assert.equal(manifest.name, 'netblip')
+	// TypeScript redirects equal package IDs (name/version) to one physical
+	// declaration set, even with separate installs. After verifying identity,
+	// give ONLY the disposable candidate manifest a distinct test package ID.
+	// The package directory, root specifier, exports and declaration bytes stay
+	// unchanged. Existing candidate typed jobs check the unmodified identity.
+	await writeFile(join(candidate, 'package.json'), JSON.stringify({ ...manifest, name: 'netblip-differential-candidate' }))
 	await writeFile(join(reference, 'bridge.ts'), "export * from 'netblip'\nexport { default } from 'netblip'\n")
 	const declarations = ['index.d.ts', 'measurement-types.d.ts']
 	const types = []
