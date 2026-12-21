@@ -6,6 +6,7 @@ import { uploadTransport } from '../src/upload-transport.js'
 import { once } from 'node:events'
 import { measureAdaptiveDownload } from '../src/adaptive-download.js'
 import { measureAdaptiveUpload } from '../src/adaptive-upload.js'
+import { createClock } from './fixtures/simulated-network.js'
 
 async function withServer(handler, run, tls) {
 	const sockets = new Set()
@@ -218,29 +219,129 @@ test('warmup cancellation waits for native request close before measured dispatc
 })
 
 test('unsettled warmup cleanup respects absolute stage timeout and never dispatches measured probe', { timeout: 5000 }, async () => {
-	let calls = 0
+	const clock = createClock()
+	const dispatches = []
 	let release
+	let enteredCleanup
+	let settled = false
+	let cleanupFinished = false
 	const pending = new Promise(resolve => { release = resolve })
+	const cleanupEntered = new Promise(resolve => { enteredCleanup = resolve })
 	await withServer((req, res) => {
 		req.resume()
 		req.on('end', () => res.end())
 	}, async url => {
+		// Do not advance the warmup deadline until the native acknowledgement
+		// and request close are observed. Otherwise a slow runner can abort
+		// before the wrapper returns a response, never exercising this barrier.
+		const result = measureAdaptiveUpload(url, {
+			durationMs: 250, warmupDurationMs: 50, timeoutMs: 500,
+			maxUploadBytes: 131072, maxUploadProbeBytes: 65536,
+		}, { ...clock, fetch: async (target, options) => {
+			dispatches.push(clock.now())
+			const response = await uploadTransport(target, options)
+			return { status: response.status, body: { async cancel() {
+				await response.body.cancel()
+				enteredCleanup()
+				await pending
+				cleanupFinished = true
+			} } }
+		} })
+		result.then(() => { settled = true }, () => { settled = true })
+		const rejected = assert.rejects(result, { code: 'NETBLIP_TIMEOUT', stage: 'upload', timeoutMs: 500 })
+		rejected.catch(() => {})
 		try {
-			await assert.rejects(measureAdaptiveUpload(url, {
-				durationMs: 250, warmupDurationMs: 50, timeoutMs: 500,
-				maxUploadBytes: 131072, maxUploadProbeBytes: 65536,
-			}, { fetch: async (target, options) => {
-				calls++
-				const response = await uploadTransport(target, options)
-				return { status: response.status, body: { async cancel() {
-					await response.body.cancel()
-					await pending
-				} } }
-			} }), { code: 'NETBLIP_TIMEOUT', stage: 'upload' })
-			assert.equal(calls, 1)
+			await Promise.race([cleanupEntered, result.then(() => { throw new Error('Upload settled before warmup cleanup entered') })])
+			assert.equal(clock.now(), 0)
+			assert.deepEqual(dispatches, [0])
+			await clock.advanceTo(50)
+			assert.equal(settled, false)
+			assert.equal(cleanupFinished, false)
+			assert.deepEqual(dispatches, [0])
+			await clock.advanceTo(499)
+			assert.equal(settled, false)
+			assert.equal(cleanupFinished, false)
+			assert.deepEqual(dispatches, [0])
+			await clock.advanceTo(500)
+			assert.equal(settled, true, 'absolute stage timeout did not settle the upload')
+			await rejected
+			assert.equal(cleanupFinished, false)
+			assert.deepEqual(dispatches, [0])
+			assert.equal(clock.pending(), 0)
 		} finally { release() }
-		await new Promise(resolve => setImmediate(resolve))
-		assert.equal(calls, 1)
+		await clock.flush()
+		assert.equal(cleanupFinished, true)
+		assert.deepEqual(dispatches, [0])
+		assert.equal(clock.pending(), 0)
+	})
+})
+
+test('warmup cancellation before native acknowledgement does not fabricate unsettled cleanup', { timeout: 5000 }, async () => {
+	const clock = createClock()
+	const dispatches = []
+	let warmupReceived
+	let measuredReceived
+	let allowMeasured
+	let warmupClosed = false
+	let warmupCleanupEntered = false
+	let warmupAcknowledged = false
+	let calls = 0
+	const firstRequest = new Promise(resolve => { warmupReceived = resolve })
+	const secondRequest = new Promise(resolve => { measuredReceived = resolve })
+	const measuredResponse = new Promise(resolve => { allowMeasured = resolve })
+	const { request } = await import('node:http')
+	await withServer((req, res) => {
+		const index = ++calls
+		req.resume()
+		req.on('end', () => {
+			if (index === 1) warmupReceived()
+			else {
+				measuredReceived()
+				measuredResponse.then(() => res.end())
+			}
+		})
+	}, async url => {
+		const result = measureAdaptiveUpload(url, {
+			durationMs: 250, warmupDurationMs: 50, timeoutMs: 500,
+			maxUploadBytes: 131072, maxUploadProbeBytes: 65536,
+		}, { ...clock, async fetch(target, options) {
+			const warmup = options.awaitClose
+			dispatches.push(clock.now())
+			if (!warmup) assert.ok(warmupClosed, 'measured dispatch preceded native warmup close')
+			const response = await uploadTransport(target, options, {
+				httpRequest(url, opts, callback) {
+					const req = request(url, opts, callback)
+					if (warmup) req.once('close', () => { warmupClosed = true })
+					return req
+				},
+			})
+			if (warmup) warmupAcknowledged = true
+			return { status: response.status, body: { cancel() {
+				if (warmup) warmupCleanupEntered = true
+				return response.body.cancel()
+			} } }
+		} })
+		result.catch(() => {})
+		function prematureSettlement() {
+			return result.then(() => { throw new Error('Upload settled before expected native dispatch') })
+		}
+		try {
+			// Hold the first acknowledgement until cancellation, reproducing
+			// the alternate branch the original wall-clock fixture could take.
+			await Promise.race([firstRequest, prematureSettlement()])
+			assert.deepEqual(dispatches, [0])
+			await clock.advanceTo(50)
+			await Promise.race([secondRequest, prematureSettlement()])
+			assert.equal(warmupClosed, true)
+			assert.equal(warmupAcknowledged, false)
+			assert.equal(warmupCleanupEntered, false)
+			assert.deepEqual(dispatches, [0, 50])
+			await clock.advanceTo(100)
+			allowMeasured()
+			assert.equal(await result, 10.49)
+			assert.equal(calls, 2)
+			assert.equal(clock.pending(), 0)
+		} finally { allowMeasured() }
 	})
 })
 
