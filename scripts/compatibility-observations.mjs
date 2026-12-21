@@ -75,7 +75,7 @@ await rm(local)
 await rm(home)
 const fileOptions = {
 	provider: 'fast', measurementMode: 'adaptive', latencyUrl: 'https://file.invalid/l', downloadUrl: 'https://file.invalid/d',
-	uploadUrl: 'https://file.invalid/u', latencySamples: 4, uploadSizeMB: 2, stages: ['latency'],
+	uploadUrl: 'https://file.invalid/u', latencySamples: 4, uploadSizeMB: 2, stages: ['download', 'upload', 'latency'],
 	providerTimeoutMs: 20000, latencyTimeoutMs: 21000, downloadTimeoutMs: 22000, uploadTimeoutMs: 23000,
 	saveHistory: false, historyFile: 'file.json',
 	adaptive: { durationMs: 4000, warmupDurationMs: 100, maxDownloadBytes: 2000, maxUploadBytes: 3000, maxUploadProbeBytes: 2000 },
@@ -84,11 +84,11 @@ const fileOptions = {
 await setConfig(fileOptions)
 observe('file-options', resolveConfig())
 const envOptions = {
-	NETBLIP_PROVIDER: 'cloudflare', NETBLIP_MEASUREMENT_MODE: 'adaptive',
+	NETBLIP_PROVIDER: 'cloudflare', NETBLIP_MEASUREMENT_MODE: 'fixed',
 	NETBLIP_LATENCY_URL: 'https://env.invalid/l', NETBLIP_DOWNLOAD_URL: 'https://env.invalid/d', NETBLIP_UPLOAD_URL: 'https://env.invalid/u',
 	NETBLIP_LATENCY_SAMPLES: '6', NETBLIP_UPLOAD_SIZE_MB: '3', NETBLIP_PROVIDER_TIMEOUT_MS: '31000',
 	NETBLIP_LATENCY_TIMEOUT_MS: '32000', NETBLIP_DOWNLOAD_TIMEOUT_MS: '33000', NETBLIP_UPLOAD_TIMEOUT_MS: '34000',
-	NETBLIP_SAVE_HISTORY: '0', NETBLIP_HISTORY_FILE: 'env.json', NETBLIP_ADAPTIVE_DURATION_MS: '6000',
+	NETBLIP_SAVE_HISTORY: '1', NETBLIP_HISTORY_FILE: 'env.json', NETBLIP_ADAPTIVE_DURATION_MS: '6000',
 	NETBLIP_ADAPTIVE_WARMUP_DURATION_MS: '200', NETBLIP_ADAPTIVE_MAX_DOWNLOAD_BYTES: '4000',
 	NETBLIP_ADAPTIVE_MAX_UPLOAD_BYTES: '5000', NETBLIP_ADAPTIVE_MAX_UPLOAD_PROBE_BYTES: '3000',
 	NETBLIP_QUALITY_ENABLED: '0', NETBLIP_QUALITY_INTERVAL_MS: '400',
@@ -102,6 +102,9 @@ const runtimeOptions = {
 }
 observe('runtime-precedence', resolveConfig(runtimeOptions))
 observe('nested-layer-precedence', resolveConfig({ adaptive: { durationMs: 8000 }, connectionQuality: { maxProbesPerStage: 9 } }))
+await setConfig()
+Object.assign(process.env, { NETBLIP_SAVE_HISTORY: '1', NETBLIP_MEASUREMENT_MODE: 'adaptive' })
+observe('runtime-disable-env-save-and-mode', resolveConfig({ saveHistory: false, measurementMode: 'fixed' }))
 await setConfig()
 const validation = [
 	['provider', { provider: 'other' }, 'TypeError'], ['mode', { measurementMode: 'FIXED' }, 'TypeError'],
@@ -197,9 +200,10 @@ function normalize(value) {
 				else {
 					assert.ok(phase.attempted <= 2)
 					assert.equal(phase.latencyIncreaseMs, null)
-					assert.ok(['no-idle', 'idle-after-load', 'insufficient-loaded', 'incomparable'].includes(phase.deltaStatus))
+					// With cap two and successful idle probes the reason is deterministic.
+					assert.ok(['no-idle', 'idle-after-load', 'insufficient-loaded'].includes(phase.deltaStatus))
 				}
-				phases[name] = { keys: Object.keys(phase).sort(), ...(name === 'idle' ? { status: phase.status, attempted: phase.attempted, successful: phase.successful } : { loadEndpoint: phase.loadEndpoint, pathRelation: phase.pathRelation }) }
+				phases[name] = { keys: Object.keys(phase).sort(), ...(name === 'idle' ? { status: phase.status, attempted: phase.attempted, successful: phase.successful } : { loadEndpoint: phase.loadEndpoint, pathRelation: phase.pathRelation, deltaStatus: phase.deltaStatus, latencyIncreaseMs: phase.latencyIncreaseMs }) }
 			}
 			output[key] = phases
 		} else output[key] = item
@@ -231,6 +235,10 @@ assert.equal(result['public-layer-precedence'].requests.find(r => r.method === '
 await setConfig()
 await measure('adaptive-full', { ...options, ...adaptive })
 await measure('quality-idle-only', { ...options, ...quality, stages: ['latency'] })
+await measure('quality-load-only', { ...options, ...quality, stages: ['download'] })
+await measure('quality-load-before-idle', { ...options, ...quality, stages: ['download', 'latency'] })
+assert.equal(result['quality-load-only'].result.quality.download.deltaStatus, 'no-idle')
+assert.equal(result['quality-load-before-idle'].result.quality.download.deltaStatus, 'idle-after-load')
 for (const [name, mode] of [['fixed', {}], ['v1', adaptive], ['v2', quality]]) {
 	const historyFile = join(root, name + '.json')
 	await measure('save-' + name, { ...options, ...mode, saveHistory: true, historyFile })
@@ -264,15 +272,20 @@ async function reject(name, input, expected) {
 globalThis.compatibilityFastMode = 'stall'
 await reject('provider-timeout', { ...options, provider: 'fast', providerTimeoutMs: 50 }, { code: 'NETBLIP_TIMEOUT', stage: 'provider', timeoutMs: 50 })
 globalThis.compatibilityFastMode = 'success'
-await reject('download-timeout', { ...options, stages: ['download'], downloadUrl: base + '/stall', downloadTimeoutMs: 50 }, { code: 'NETBLIP_TIMEOUT', stage: 'download', timeoutMs: 50 })
+for (const stage of ['latency', 'download', 'upload']) {
+	await reject(stage + '-timeout', { ...options, stages: [stage], [stage + 'Url']: base + '/stall', [stage + 'TimeoutMs']: 50 }, { code: 'NETBLIP_TIMEOUT', stage, timeoutMs: 50 })
+}
 await reject('download-no-sample', { ...options, ...adaptive, stages: ['download'], downloadUrl: base + '/stall', adaptive: { ...adaptive.adaptive, durationMs: 250 } }, { code: 'NETBLIP_NO_SAMPLE', stage: 'download' })
+await reject('upload-no-sample', { ...options, ...adaptive, stages: ['upload'], uploadUrl: base + '/stall-upload', adaptive: { ...adaptive.adaptive, durationMs: 250 } }, { code: 'NETBLIP_NO_SAMPLE', stage: 'upload' })
 const abort = new AbortController()
 abort.abort('fixture-abort')
 await reject('preabort', { ...options, signal: abort.signal }, { code: 'NETBLIP_ABORTED', stage: 'provider', cause: 'fixture-abort' })
 const structural = { aborted: true, reason: 'structural-abort', addEventListener() {}, removeEventListener() {} }
 await reject('structural-preabort', { ...options, signal: structural }, { code: 'NETBLIP_ABORTED', stage: 'provider', cause: 'structural-abort' })
-const active = new AbortController()
-await reject('stage-abort', { ...options, signal: active.signal, stages: ['download'], onProgress: () => active.abort('stage-abort') }, { code: 'NETBLIP_ABORTED', stage: 'download', cause: 'stage-abort' })
+for (const stage of ['latency', 'download', 'upload']) {
+	const active = new AbortController()
+	await reject(stage + '-abort', { ...options, signal: active.signal, stages: [stage], onProgress: () => active.abort('stage-abort') }, { code: 'NETBLIP_ABORTED', stage, cause: 'stage-abort' })
+}
 let callbackError
 try { await speedtest({ ...options, onProgress() { throw new Error('fixture-callback') } }) } catch (err) { callbackError = err }
 assert.equal(callbackError?.message, 'fixture-callback')
@@ -306,6 +319,45 @@ for (const [name, entries] of [
 	['v1-custom', [v1(10), { ...v1(20), methodology: { ...methodology(), endpoints: { ...methodology().endpoints, latency: 'custom' } } }]],
 	['v2-unknown', [v2(10), { ...v2(20), methodology: { ...v2(20).methodology, version: 3 } }]],
 ]) observe('trends-' + name, computeTrends(entries))
+// Verify that each effective methodology setting changes the cohort key.
+for (const [key, value] of Object.entries({ durationMs: 6000, warmupDurationMs: 100, maxDownloadBytes: 10000, maxUploadBytes: 10000000, maxUploadProbeBytes: 1000, latencySamples: 6 })) {
+	for (const [version, factory] of [['v1', v1], ['v2', v2]]) {
+		const first = factory(10), latest = factory(20)
+		first.methodology[key] = value
+		const trends = computeTrends([first, latest])
+		assert.equal(trends.count, 1)
+		observe('cohort-' + version + '-' + key, trends)
+	}
+}
+for (const [key, value] of Object.entries({ sampleIntervalMs: 100, probeTimeoutMs: 500, maxProbesPerStage: 16 })) {
+	const first = v2(10), latest = v2(20)
+	first.methodology.connectionQuality[key] = value
+	const trends = computeTrends([first, latest])
+	assert.equal(trends.count, 1)
+	observe('cohort-v2-' + key, trends)
+}
+for (const provider of ['fast', 'custom']) {
+	function external(value) {
+		const row = v2(value)
+		const { methodology: m, quality: q } = row
+		if (provider === 'fast') {
+			row.provider = m.provider = 'fast'
+			m.endpoints.latency = m.endpoints.download = 'fast'
+			q.probeMethod = m.connectionQuality.probeMethod = 'range'
+			q.download.loadEndpoint = 'fast'
+			q.upload.pathRelation = m.connectionQuality.pathRelations.upload = 'different-provider'
+		} else {
+			m.endpoints.latency = 'custom'
+			for (const stage of ['download', 'upload']) q[stage].pathRelation = m.connectionQuality.pathRelations[stage] = 'custom-or-unknown'
+		}
+		q.probeEndpoint = m.connectionQuality.probeEndpoint = provider
+		return row
+	}
+	const trends = computeTrends([external(10), external(20)])
+	assert.equal(trends.count, 1)
+	assert.ok(trends.quality)
+	observe('cohort-v2-' + provider, trends)
+}
 for (const [name, contents] of [['raw', JSON.stringify([null, 1, { unknown: true }])], ['malformed', '{'], ['non-array', '{}']]) {
 	const path = join(root, 'read-' + name + '.json')
 	await writeFile(path, contents)

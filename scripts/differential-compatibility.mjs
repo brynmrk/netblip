@@ -19,9 +19,9 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^
 Object.assign(env, { HOME: workspace, USERPROFILE: workspace, npm_config_cache: join(workspace, 'npm-cache'), npm_config_userconfig: join(workspace, 'empty.npmrc'), npm_config_globalconfig: join(workspace, 'global.npmrc') })
 const sockets = new Set()
 const server = createServer((req, res) => {
-	if (req.url !== '/upload' || req.method !== 'POST') return res.writeHead(404).end()
+	if (!['/upload', '/stall-upload'].includes(req.url) || req.method !== 'POST') return res.writeHead(404).end()
 	req.resume()
-	req.on('end', () => res.end('ok'))
+	if (req.url === '/upload') req.on('end', () => res.end('ok'))
 })
 server.on('connection', socket => {
 	sockets.add(socket)
@@ -145,6 +145,10 @@ async function cliObservations(consumer, base) {
 		]),
 	]) await cli(name, args, 1)
 	await cli('invalid-effective-help', ['--help'], 1, { NETBLIP_LATENCY_SAMPLES: 'invalid' })
+	// Nonzero warmup must participate in the selected-stage deadline check.
+	await cli('warmup-deadline', ['--adaptive', '--duration-ms', '250', '--warmup-duration-ms', '50', '--only', 'download', '--help'], 1, { NETBLIP_DOWNLOAD_TIMEOUT_MS: '300' })
+	await cli('duplicate-mode', ['--measurement-mode', 'fixed', '--measurement-mode', 'adaptive'], 1)
+	await cli('duplicate-quality-enable', ['--adaptive', '--connection-quality', '--connection-quality'], 1)
 	await cli('measurement-failure', ['--only', 'download'], 1, {}, { downloadUrl: base + '/fail' })
 	await cli('clear', ['--clear'])
 	assert.deepEqual(JSON.parse(await readFile(historyPath, 'utf8')), [])
