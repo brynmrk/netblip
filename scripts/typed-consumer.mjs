@@ -19,7 +19,8 @@ const version = process.argv[3]
 const published = process.argv.includes('--published')
 const workspace = resolve(process.argv[4] ?? '')
 const pairs = [['Node16', 'Node16'], ['NodeNext', 'NodeNext'], ['ESNext', 'Bundler']]
-const nodeMajors = ['18', '24']
+const nodeMajors = ['18', '24'] // Locked Node typing fixtures; preserve existing compiler matrix
+const emittedRuntimeMajors = ['18', '22', '24', '26']
 const declarations = ['index.d.ts', 'measurement-types.d.ts']
 const fixturePins = { 18: '18.19.130', 24: '24.10.1' }
 assert.ok(['5.9.3', '7.1.2'].includes(version), 'Expected pinned compiler version')
@@ -254,7 +255,7 @@ async function prepare() {
 	console.log('Packed TypeScript preparation passed (' + version + ')')
 }
 async function smoke(major) {
-	assert.ok(nodeMajors.includes(major))
+	assert.ok(emittedRuntimeMajors.includes(major))
 	assert.equal(process.versions.node.split('.')[0], major)
 	const sockets = new Set()
 	const server = createServer((req, res) => {
@@ -269,11 +270,13 @@ async function smoke(major) {
 		await once(server, 'listening')
 		const base = 'http://127.0.0.1:' + server.address().port
 		for (const resolution of ['Node16', 'NodeNext']) {
-			const directory = consumerDir(major)
+			// Node 22/26 execute the Node 24-typed emit, not an unpinned typings fixture.
+			const typesMajor = nodeMajors.includes(major) ? major : '24'
+			const directory = consumerDir(typesMajor)
 			const output = join(directory, 'emit-' + resolution, 'runtime.js')
 			const result = await run(process.execPath, [output, base, join(workspace, 'absent-history.json')], directory, 20000)
 			assert.match(result.stdout, /Emitted ESM loopback passed/)
-			console.log('Packed emitted ESM ' + version + ' ' + resolution + ' Node ' + major + ' passed')
+			console.log('Packed emitted ESM ' + version + ' ' + resolution + ' Node ' + major + ' (Node ' + typesMajor + ' types) passed')
 		}
 	} finally {
 		for (const socket of sockets) socket.destroy()

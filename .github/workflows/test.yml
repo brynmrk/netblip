@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: ['18', '22', '24']
+        node-version: ['18', '22', '24', '26']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,6 +27,9 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
+      - name: Record exact hosted runtime and architecture
+        run: |
+          node -e "const os = require('node:os'); console.log(JSON.stringify({node: process.version, platform: process.platform, arch: process.arch, osRelease: os.release(), osVersion: os.version(), runnerOs: process.env.RUNNER_OS, runnerArch: process.env.RUNNER_ARCH, imageOs: process.env.ImageOS, imageVersion: process.env.ImageVersion}))"
       - name: Install dependencies
         run: npm ci
       - name: Run tests
@@ -47,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: ['18', '24']
+        node-version: ['18', '22', '24', '26']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,6 +59,9 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
+      - name: Record exact hosted runtime and architecture
+        run: |
+          node -e "const os = require('node:os'); console.log(JSON.stringify({node: process.version, platform: process.platform, arch: process.arch, osRelease: os.release(), osVersion: os.version(), runnerOs: process.env.RUNNER_OS, runnerArch: process.env.RUNNER_ARCH, imageOs: process.env.ImageOS, imageVersion: process.env.ImageVersion}))"
       - name: Install dependencies
         run: npm ci
       - name: Run tests
@@ -70,6 +76,52 @@ jobs:
         run: node scripts/watch-smoke.cjs
       - name: Windows process and CLI smoke tests
         run: node scripts/windows-smoke.cjs
+
+  macos:
+    name: macOS tests (${{ matrix.node-version }})
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['24', '26']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+      - name: Record exact hosted runtime and architecture
+        run: |
+          node -e "const os = require('node:os'); console.log(JSON.stringify({node: process.version, platform: process.platform, arch: process.arch, osRelease: os.release(), osVersion: os.version(), runnerOs: process.env.RUNNER_OS, runnerArch: process.env.RUNNER_ARCH, imageOs: process.env.ImageOS, imageVersion: process.env.ImageVersion}))"
+      - name: Install dependencies
+        run: npm ci
+      - name: Run tests
+        run: npm test
+      - name: Packed consumer smoke test
+        run: npm run test:packed
+      - name: Published baseline smoke test
+        run: npm run test:packed -- --published
+      - name: Differential compatibility against verified registry artifact
+        run: npm run test:compatibility
+      - name: Native watch mode smoke test
+        run: node scripts/watch-smoke.cjs
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prepare TypeScript 5.9.3 emitted ESM on Node 24
+        run: npm --prefix tests/types run packed -- prepare 5.9.3 "$RUNNER_TEMP/netblip-typed-5.9.3"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Run Node 24-typed emitted ESM on macOS runtime
+        run: npm --prefix tests/types run packed -- smoke 5.9.3 "$RUNNER_TEMP/netblip-typed-5.9.3" "${{ matrix.node-version }}"
+      - name: Clean emitted ESM workspace
+        if: ${{ always() }}
+        run: rm -rf -- "$RUNNER_TEMP/netblip-typed-5.9.3"
 
   audit:
     name: npm security audit
@@ -168,6 +220,16 @@ jobs:
           node-version: '24'
       - name: Run emitted ESM on Node 24
         run: npm --prefix tests/types run packed -- smoke "${{ matrix.compiler }}" "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}" 24
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run Node 24-typed emitted ESM on Node 22
+        run: npm --prefix tests/types run packed -- smoke "${{ matrix.compiler }}" "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}" 22
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - name: Run Node 24-typed emitted ESM on Node 26
+        run: npm --prefix tests/types run packed -- smoke "${{ matrix.compiler }}" "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}" 26
       - name: Clean typed consumer workspace
         if: ${{ always() }}
         run: rm -rf -- "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}"
@@ -203,13 +265,23 @@ jobs:
           node-version: '24'
       - name: Run emitted ESM on Node 24
         run: npm --prefix tests/types run packed -- smoke "${{ matrix.compiler }}" "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}-published" 24 --published
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run Node 24-typed emitted ESM on Node 22
+        run: npm --prefix tests/types run packed -- smoke "${{ matrix.compiler }}" "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}-published" 22 --published
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - name: Run Node 24-typed emitted ESM on Node 26
+        run: npm --prefix tests/types run packed -- smoke "${{ matrix.compiler }}" "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}-published" 26 --published
       - name: Clean typed consumer workspace
         if: ${{ always() }}
         run: rm -rf -- "$RUNNER_TEMP/netblip-typed-${{ matrix.compiler }}-published"
 
   required-tests:
     name: Node.js tests
-    needs: [test, windows, package, audit, typed-consumer, published-typed-consumer]
+    needs: [test, windows, macos, package, audit, typed-consumer, published-typed-consumer]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -219,8 +291,9 @@ jobs:
         env:
           TEST_RESULT: ${{ needs.test.result }}
           WINDOWS_RESULT: ${{ needs.windows.result }}
+          MACOS_RESULT: ${{ needs.macos.result }}
           AUDIT_RESULT: ${{ needs.audit.result }}
           PACKAGE_RESULT: ${{ needs.package.result }}
           TYPED_RESULT: ${{ needs.typed-consumer.result }}
           PUBLISHED_TYPED_RESULT: ${{ needs.published-typed-consumer.result }}
-        run: test "$TEST_RESULT" = success && test "$WINDOWS_RESULT" = success && test "$PACKAGE_RESULT" = success && test "$AUDIT_RESULT" = success && test "$TYPED_RESULT" = success && test "$PUBLISHED_TYPED_RESULT" = success
+        run: test "$TEST_RESULT" = success && test "$WINDOWS_RESULT" = success && test "$MACOS_RESULT" = success && test "$PACKAGE_RESULT" = success && test "$AUDIT_RESULT" = success && test "$TYPED_RESULT" = success && test "$PUBLISHED_TYPED_RESULT" = success
