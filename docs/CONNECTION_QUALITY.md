@@ -38,7 +38,7 @@ Enabled results retain the existing throughput/latency fields and add quality ve
 
 ## Typed result handling (v0.5.0)
 
-Published v0.4.0 has the same JavaScript quality API but ships no declarations. For v0.5.0, follow [local packed installation and TypeScript setup](./TYPESCRIPT_USAGE.md) until registry publication is independently verified. The typed result has optional quality and selected-phase properties; `status: 'ok'` narrows the six metrics to numbers, while `deltaStatus: 'ok'` independently narrows the signed delta. Missing phase means not returned; non-ok metrics are null, not zero.
+Published v0.4.0 has the same JavaScript quality API but ships no declarations. For v0.5.0, follow [published package installation and TypeScript setup](./TYPESCRIPT_USAGE.md). The typed result has optional quality and selected-phase properties; `status: 'ok'` narrows the six metrics to numbers, while `deltaStatus: 'ok'` independently narrows the signed delta. Missing phase means not returned; non-ok metrics are null, not zero.
 
 <!-- typed-example: quality -->
 ```ts

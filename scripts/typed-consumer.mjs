@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { publishedVersion, publishedIntegrity } from './published-baseline.mjs'
 import { promisify } from 'node:util'
 import { cp, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -13,13 +15,14 @@ const fixtures = join(root, 'tests', 'types')
 const tooling = join(fixtures, 'tooling')
 const action = process.argv[2]
 const version = process.argv[3]
+const published = process.argv.includes('--published')
 const workspace = resolve(process.argv[4] ?? '')
 const pairs = [['Node16', 'Node16'], ['NodeNext', 'NodeNext'], ['ESNext', 'Bundler']]
 const nodeMajors = ['18', '24']
 const declarations = ['index.d.ts', 'measurement-types.d.ts']
 const fixturePins = { 18: '18.19.130', 24: '24.10.1' }
 assert.ok(['5.9.3', '7.1.2'].includes(version), 'Expected pinned compiler version')
-assert.ok(process.argv[4] && basename(workspace) === 'netblip-typed-' + version, 'Expected dedicated temporary workspace')
+assert.ok(process.argv[4] && basename(workspace) === 'netblip-typed-' + version + (published ? '-published' : ''), 'Expected dedicated temporary workspace')
 assert.notEqual(workspace, root)
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NETBLIP_|NODE_OPTIONS$|NODE_PATH$|NPM_CONFIG_)/i.test(key)))
 Object.assign(env, { HOME: workspace, USERPROFILE: workspace, NETBLIP_CONFIG: join(workspace, 'config.json'), npm_config_cache: join(workspace, 'npm-cache'), npm_config_userconfig: join(workspace, 'empty.npmrc'), npm_config_globalconfig: join(workspace, 'global.npmrc') })
@@ -93,7 +96,10 @@ async function documentationSources(directory) {
 }
 async function validateExampleConfig(installed) {
 	const configPath = join(installed, 'netblip.config.example.json')
-	assert.deepEqual(await readFile(configPath), await readFile(join(root, 'netblip.config.example.json')))
+	// Candidate parity is byte-exact against its own checkout. The published
+	// artifact is already SRI-pinned and must match its own installed defaults,
+	// not a mutable checkout (which can also have CRLF on Windows).
+	if (!published) assert.deepEqual(await readFile(configPath), await readFile(join(root, 'netblip.config.example.json')))
 	// Test-only absolute file URL of the actual installed internal validator,
 	// never a public deep import. No measurement or provider requests.
 	const validator = pathToFileURL(join(installed, 'src', 'config.js')).href
@@ -130,14 +136,21 @@ async function prepare() {
 	assert.equal(lock.packages[''].name, manifest.name)
 	assert.equal(lock.version, manifest.version)
 	assert.equal(lock.packages[''].version, manifest.version)
-	const pack = await npm(['pack', '--json', '--ignore-scripts', '--pack-destination', workspace], root)
+	// Registry mode fetches the exact verified artifact, not a pack of this checkout.
+	const targetVersion = published ? publishedVersion : manifest.version
+	const pack = await npm(['pack', '--json', '--ignore-scripts', '--pack-destination', workspace, ...(published ? [`netblip@${publishedVersion}`, '--registry=https://registry.npmjs.org'] : [])], root)
 	const [archive] = JSON.parse(pack.stdout)
 	assert.equal(archive.name, manifest.name)
-	assert.equal(archive.version, manifest.version)
+	assert.equal(archive.version, targetVersion)
 	assert.ok(archive.files.some(file => file.path === 'src/index.d.ts'))
 	assert.ok(archive.files.some(file => file.path === 'src/measurement-types.d.ts'))
 	assert.ok(!archive.files.some(file => /^(tests|scripts|node_modules|\.github)\//.test(file.path)))
 	const tarball = join(workspace, archive.filename)
+	if (published) {
+		const actualIntegrity = 'sha512-' + createHash('sha512').update(await readFile(tarball)).digest('base64')
+		assert.equal(actualIntegrity, publishedIntegrity, 'Registry tarball does not match independently verified integrity')
+		console.log('Published registry tarball integrity verified (netblip@' + publishedVersion + ')')
+	}
 	const baseConfig = JSON.parse(await readFile(join(fixtures, 'tsconfig.json'), 'utf8')).compilerOptions
 	async function setupConsumer(directory) {
 		await mkdir(directory)
@@ -146,11 +159,14 @@ async function prepare() {
 		const installed = join(directory, 'node_modules', 'netblip')
 		const pkg = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
 		assert.equal(pkg.name, manifest.name)
-		assert.equal(pkg.version, manifest.version)
+		assert.equal(pkg.version, targetVersion)
 		assert.equal(pkg.types, './src/index.d.ts')
 		assert.deepEqual(Object.keys(pkg.exports['.']), ['types', 'default'])
 		assert.deepEqual(pkg.exports, { '.': { types: './src/index.d.ts', default: './src/index.js' } })
-		for (const file of declarations) assert.deepEqual(await readFile(join(installed, 'src', file)), await readFile(join(root, 'src', file)))
+		for (const file of declarations) {
+			const installedDeclaration = await readFile(join(installed, 'src', file))
+			if (!published) assert.deepEqual(installedDeclaration, await readFile(join(root, 'src', file)))
+		}
 		return installed
 	}
 	async function check(directory, label, module, moduleResolution, sources, types, extra = {}) {
@@ -231,7 +247,8 @@ async function prepare() {
 			}
 		}
 	}
-	console.log('Packed candidate identity matches checkout manifest, lock and installed consumers (' + manifest.name + '@' + manifest.version + ')')
+	if (published) console.log('Published registry identity matches verified tarball and installed consumers (netblip@' + publishedVersion + ')')
+	else console.log('Packed candidate identity matches checkout manifest, lock and installed consumers (' + manifest.name + '@' + manifest.version + ')')
 	console.log('Packed TypeScript preparation passed (' + version + ')')
 }
 async function smoke(major) {

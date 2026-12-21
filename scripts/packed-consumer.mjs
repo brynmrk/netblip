@@ -7,15 +7,14 @@ import { join, delimiter } from 'node:path'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
+import { publishedVersion, publishedIntegrity } from './published-baseline.mjs'
 
 const exec = promisify(execFile)
 const root = fileURLToPath(new URL('../', import.meta.url))
 const dir = await mkdtemp(join(tmpdir(), 'netblip-packed-'))
 const baseline = process.argv.includes('--published')
-const publishedVersion = '0.4.0'
-// Exact public tarball surface of the accepted v0.4.0 release.
-// Candidate adds only the two declaration files; intentional future package
-// content changes must explicitly update this list.
+// Exact public tarball surface of the accepted v0.5.0 release.
+// Intentional future candidate package changes must explicitly update its inventory.
 const publishedFiles = [
 	'LICENSE',
 	'README.md',
@@ -42,7 +41,7 @@ const publishedFiles = [
 	'src/watch-scheduler.js',
 ]
 const declarationFiles = ['src/index.d.ts', 'src/measurement-types.d.ts']
-const expectedFiles = [...publishedFiles, ...(baseline ? [] : declarationFiles)].sort()
+const expectedFiles = [...publishedFiles, ...declarationFiles].sort()
 
 async function installedFiles(directory, prefix = '') {
 	const files = []
@@ -122,14 +121,15 @@ try {
 	assert.equal(pkg.name, 'netblip')
 	assert.equal(pkg.type, 'module')
 	assert.equal(pkg.main, './src/index.js')
+	assert.equal(pkg.types, './src/index.d.ts')
+	assert.deepEqual(pkg.exports, { '.': { types: './src/index.d.ts', default: './src/index.js' } })
+	// Condition order is significant: TypeScript must see types first.
+	assert.deepEqual(Object.keys(pkg.exports['.']), ['types', 'default'])
 	if (baseline) {
-		assert.equal(Object.hasOwn(pkg, 'types'), false)
-		assert.deepEqual(pkg.exports, { '.': './src/index.js' })
+		const lock = JSON.parse(await readFile(join(dir, 'package-lock.json'), 'utf8'))
+		assert.equal(lock.packages['node_modules/netblip'].integrity, publishedIntegrity)
+		assert.equal(lock.packages['node_modules/netblip'].resolved, `https://registry.npmjs.org/netblip/-/netblip-${publishedVersion}.tgz`)
 	} else {
-		assert.equal(pkg.types, './src/index.d.ts')
-		assert.deepEqual(pkg.exports, { '.': { types: './src/index.d.ts', default: './src/index.js' } })
-		// Condition order is significant: TypeScript must see types first.
-		assert.deepEqual(Object.keys(pkg.exports['.']), ['types', 'default'])
 		for (const path of declarationFiles) {
 			assert.equal(await readFile(join(installed, path), 'utf8'), await readFile(join(root, path), 'utf8'), path)
 		}

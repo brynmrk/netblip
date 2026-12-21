@@ -1,10 +1,18 @@
 # Typed library usage (v0.5.0)
 
-**Release boundary:** npm `netblip@0.4.0` is the published JavaScript ESM package and does not ship declarations. The versioned v0.5.0 release candidate implements the accepted [TypeScript contract](./TYPESCRIPT_CONTRACT.md). Until publication and independent verification, use the local tarball; after verification, install the exact registry version with `npm install netblip@0.5.0`. Do not assume the public npm latest tag contains the types. Runtime behavior, CLI, methodology and zero runtime dependencies remain unchanged.
+**Release boundary:** Published `netblip@0.5.0` includes the accepted [TypeScript contract](./TYPESCRIPT_CONTRACT.md). Published v0.4.0 does not ship declarations. Runtime behavior, CLI, methodology and zero runtime dependencies remain unchanged.
 
-## Install the local candidate
+## Install the published package
 
-From a checkout of the candidate, create an archive without install/build scripts:
+```sh
+npm init -y
+npm pkg set type=module
+npm install --ignore-scripts --save-exact netblip@0.5.0
+```
+
+## Install a local development candidate
+
+From a checkout, create an archive without install/build scripts:
 
 ```sh
 npm pack --ignore-scripts
@@ -18,7 +26,7 @@ npm pkg set type=module
 npm install --ignore-scripts --save-exact ./netblip-0.5.0.tgz
 ```
 
-Before v0.5.0 publication, do not substitute published v0.4.0 for the local candidate: it lacks the declarations. After publication, verify the exact registry artifact and provenance before replacing the candidate with the published version. For development inside the checkout, `npm run check --prefix tests/types` after `npm ci --prefix tests/types --ignore-scripts` checks the source fixture only; it is not installed-package evidence.
+Use a local tarball when testing unpublished changes; use the exact registry version for published-package verification. For development inside the checkout, `npm run check --prefix tests/types` after `npm ci --prefix tests/types --ignore-scripts` checks the source fixture only; it is not installed-package evidence.
 
 ## Compiler and runtime support
 
@@ -224,4 +232,4 @@ Precedence: built-in defaults → one selected file → environment → explicit
 
 ## Documentation verification
 
-Required CI extracts the marked TypeScript fences from README, this guide and the quality guide verbatim into clean installed-candidate consumers. It also checks the actual JSON example against NetblipConfig and the installed runtime config validator/defaults with isolated environment, without a network measurement. The five snippets plus generated JSON fixture are compiled with both pinned compilers, both host OSes, both Node typing pins and all three resolution modes (24 documentation check groups, 144 source-file compilations). These snippets are compile-only, not executed against live endpoints; the separately retained emitted ESM loopback tests verify runtime compatibility. Published v0.4.0 remains runtime-only in CI.
+Required CI extracts the marked TypeScript fences from README, this guide and the quality guide verbatim into clean installed-candidate consumers. It also checks the actual JSON example against NetblipConfig and the installed runtime config validator/defaults with isolated environment, without a network measurement. The five snippets plus generated JSON fixture are compiled with both pinned compilers, both host OSes, both Node typing pins and all three resolution modes (24 documentation check groups, 144 source-file compilations). These snippets are compile-only, not executed against live endpoints; the separately retained emitted ESM loopback tests verify runtime compatibility. The v0.5.0 published baseline includes a separate registry-backed compiler matrix; the packed candidate matrix is retained.

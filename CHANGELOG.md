@@ -2,7 +2,7 @@
 
 Notable changes to NetBlip. See [GitHub releases](https://github.com/brynmrk/netblip/releases) for published versions and [ROADMAP.md](./ROADMAP.md) for planned work.
 
-## v0.5.0 — release candidate (not yet published)
+## [v0.5.0](https://github.com/brynmrk/netblip/releases/tag/v0.5.0) — 2026-12-21
 
 ### Added
 - First-party root ESM TypeScript declarations for measurement options/results, connection quality, structured errors, history records, trends and default/named imports (#104–107).
@@ -16,7 +16,7 @@ Notable changes to NetBlip. See [GitHub releases](https://github.com/brynmrk/net
 ### Compatibility and limitations
 - Node.js 18/22/24 runtime CI; compiler hosts Ubuntu/Windows Node 24. ESM only, no CommonJS/browser target or claim for untested compiler versions.
 - Optional metrics, nullable quality statistics and trends, and unknown raw history require narrowing/validation. No history migration or runtime schema validator. Existing measurement limitations remain.
-- [v0.5.0 release notes](./RELEASE_NOTES_v0.5.0.md), [typed usage](./docs/TYPESCRIPT_USAGE.md), [readiness acceptance](https://github.com/brynmrk/netblip/issues/110#issuecomment-7896163437). Published baseline stays v0.4.0 until independent verification.
+- [v0.5.0 release notes](./RELEASE_NOTES_v0.5.0.md), [typed usage](./docs/TYPESCRIPT_USAGE.md), [readiness acceptance](https://github.com/brynmrk/netblip/issues/110#issuecomment-7896163437). Published and independently registry/provenance verified; see [publication evidence](./RELEASE.md#v050-publication-verification-and-finalization). Finalization CI and tracker closure remain pending.
 
 ## [v0.4.0](https://github.com/brynmrk/netblip/releases/tag/v0.4.0) — 2026-12-20
 
