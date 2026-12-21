@@ -96,7 +96,10 @@ async function documentationSources(directory) {
 }
 async function validateExampleConfig(installed) {
 	const configPath = join(installed, 'netblip.config.example.json')
-	assert.deepEqual(await readFile(configPath), await readFile(join(root, 'netblip.config.example.json')))
+	// Candidate parity is byte-exact against its own checkout. The published
+	// artifact is already SRI-pinned and must match its own installed defaults,
+	// not a mutable checkout (which can also have CRLF on Windows).
+	if (!published) assert.deepEqual(await readFile(configPath), await readFile(join(root, 'netblip.config.example.json')))
 	// Test-only absolute file URL of the actual installed internal validator,
 	// never a public deep import. No measurement or provider requests.
 	const validator = pathToFileURL(join(installed, 'src', 'config.js')).href
