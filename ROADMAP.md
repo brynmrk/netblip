@@ -1,6 +1,6 @@
 # NetBlip Roadmap
 
-> **Current release:** [v0.5.0](https://github.com/brynmrk/netblip/releases/tag/v0.5.0) · **Next feature milestone:** **v1.0.0 — Production-readiness** (planned; v0.5.0 finalization requires reviewed CI and tracker closure)
+> **Current release:** [v0.5.0](https://github.com/brynmrk/netblip/releases/tag/v0.5.0) · **Next feature milestone:** **v1.0.0 — Production readiness** ([planning tracker #120](https://github.com/brynmrk/netblip/issues/120); implementation not authorized)
 
 This file is the canonical, easy-to-find roadmap. It is linked near the top of the [README](./README.md). Versions and scope are plans, not release commitments; work is delivered through reviewed pull requests.
 
@@ -12,8 +12,8 @@ This file is the canonical, easy-to-find roadmap. It is linked near the top of t
 | **v0.2.3** | Reliability & compatibility | [#1](https://github.com/brynmrk/netblip/issues/1) Node.js 18 + selective tests; [#9](https://github.com/brynmrk/netblip/issues/9) Fast.com token recovery and provider fallback; [#40](https://github.com/brynmrk/netblip/issues/40) MIT license and packaging | ✅ Released |
 | **v0.3.0** | **Measurement Engine Improvements** | Adaptive-duration download/upload measurements, optional warmup, sample aggregation, deterministic tests against simulated networks | ✅ Released and verified |
 | **v0.4.0** | Connection quality | Latency-under-load, jitter and bufferbloat signals with clear definitions and caveats | ✅ Released, independently verified and finalized ([#102 acceptance](https://github.com/brynmrk/netblip/pull/102#issuecomment-7883551581)) |
-| **v0.5.0** | Library and developer experience | Published TypeScript declarations, typed API surface, stable configuration examples | ✅ Released and independently registry/provenance verified · [#103](https://github.com/brynmrk/netblip/issues/103) finalization pending |
-| **v1.0.0** | Production-readiness | Documented API guarantees, compatibility policy, CI coverage, release and upgrade guidance | 📋 Planned |
+| **v0.5.0** | Library and developer experience | Published TypeScript declarations, typed API surface, stable configuration examples | ✅ Released, independently verified and finalized ([#119 acceptance](https://github.com/brynmrk/netblip/pull/119#issuecomment-7897457684), #103 closed) |
+| **v1.0.0** | Production readiness | API guarantees, compatibility policy, reliability/security, CI coverage, release and upgrade guidance | 📋 [#120](https://github.com/brynmrk/netblip/issues/120) · 0/10 accepted; planning only |
 
 ## Completed security and engineering baseline (included in v0.3.0)
 
@@ -108,4 +108,23 @@ Published December 20, 2026 from commit `6fbab4c2d7ab83ef2d6419627e97a42f4426ecb
 
 [Tracker #103](https://github.com/brynmrk/netblip/issues/103) sequences #104–110 (7/7 accepted). The [accepted TypeScript contract](./docs/TYPESCRIPT_CONTRACT.md), [packed compatibility matrix](https://github.com/brynmrk/netblip/issues/108#issuecomment-7885148174), [typed usage documentation (#109)](https://github.com/brynmrk/netblip/issues/109#issuecomment-7890746908) and [#110 final acceptance](https://github.com/brynmrk/netblip/issues/110#issuecomment-7896163437) retain implementation evidence; see [readiness CI 50690851726](https://github.com/brynmrk/netblip/actions/runs/50690851726) and [readiness audit](./docs/TYPESCRIPT_RELEASE_READINESS.md). Published v0.4.0 remains the historical runtime-only baseline. v0.5.0 includes both declarations; see [release notes](./RELEASE_NOTES_v0.5.0.md) and [publication record](./RELEASE.md#v050-publication-verification-and-finalization).
 
-The finalization PR advances the exact comparison pin to 0.5.0, keeps the five runtime environments and all candidate compiler gates, and adds the corresponding registry-backed typed matrix. Require exact-head CI and clean Codex review, separate merge approval and exact-main post-merge CI before closing #103. No further tag, version bump or publication is needed. v1.0.0 planning follows finalization.
+[Finalization acceptance](https://github.com/brynmrk/netblip/pull/119#issuecomment-7897457684): squash-merged main `73884d9d8558bf52c7ae52c66a0e923fb60e576c`, identical reviewed tree `8c47e52b7c72d10e9aa81cb5d758fbf3d19c5869`, [exact-main CI 50699734966](https://github.com/brynmrk/netblip/actions/runs/50699734966) passed 16/16 jobs and every step, 1,860 native tests, eight typed jobs, 288 documentation-file compilations, four registry SRI checks and all runtime/audit gates. Verified registry signature and SLSA v1 subject/source identity again; published pin and manifest 0.5.0, original tag unchanged at `c5b6c04715bd9b822a441e7468acf48779b439be`. [tracker #103 closed as completed](https://github.com/brynmrk/netblip/issues/103#issuecomment-7897458181) after full verification. No republish or version/tag change.
+
+## v1.0.0 — Production readiness
+
+[Tracker #120](https://github.com/brynmrk/netblip/issues/120) is authoritative for issue state and progress. The [planning audit and proposed acceptance policy](./docs/V1_PRODUCTION_READINESS_PLAN.md) records the exact starting baseline, gaps, proposed compatibility guarantees and shared regression gates. **Planning only:** implementation requires separate authorization, starting with acceptance of #121; release preparation and publication require separate approvals.
+
+| Order | Issue | Deliverable | Depends on |
+| --- | --- | --- | --- |
+| 1 | [#121](https://github.com/brynmrk/netblip/issues/121) | Stable API, SemVer and support contract | — |
+| 2 | [#122](https://github.com/brynmrk/netblip/issues/122) | API/CLI differential compatibility | #121 |
+| 3 | [#123](https://github.com/brynmrk/netblip/issues/123) | Maintained LTS/platform validation | #121 |
+| 4 | [#124](https://github.com/brynmrk/netblip/issues/124) | History/token-cache durability | #121, #122 |
+| 5 | [#125](https://github.com/brynmrk/netblip/issues/125) | Provider/config/diagnostic security | #121, #122 |
+| 6 | [#126](https://github.com/brynmrk/netblip/issues/126) | Bounded lifecycle and resource stability | #122, #123, #125 |
+| 7 | [#127](https://github.com/brynmrk/netblip/issues/127) | Measurement methodology and bounded live providers | #123, #125, #126 |
+| 8 | [#128](https://github.com/brynmrk/netblip/issues/128) | Release/CI supply-chain enforcement | #121, #123, #125 |
+| 9 | [#129](https://github.com/brynmrk/netblip/issues/129) | Upgrade/operations/support docs | #121–128 |
+| 10 | [#130](https://github.com/brynmrk/netblip/issues/130) | Readiness decision dossier | #121–129 |
+
+Existing 0.5.0 regression gates remain mandatory and additive. Retain ESM, zero runtime/root dev dependencies, existing default behavior and exact verified published baseline until a separately verified successor. Do not remove Node 18 compatibility tests or promise upstream support for EOL Node lines. No version bump, tag or publish during planning/implementation.
