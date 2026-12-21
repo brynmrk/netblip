@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 import { speedtest, loadHistory, computeTrends } from '../src/index.js';
-import { getHistoryPath, selectHistoryCohort, watchHistorySummary } from '../src/history.js';
+import { getHistoryPath, clearHistory, selectHistoryCohort, watchHistorySummary } from '../src/history.js';
 import { PROVIDERS } from '../src/providers.js';
 import { resolveConfig, parseQualityInteger } from '../src/config.js';
 import { formatQuality, formatQualityTrends } from '../src/quality-output.js';
 import { isQualityHistory, meanHistoryValues } from '../src/quality-history.js';
-import { existsSync, writeFileSync } from 'fs';
 import { runWatchLoop } from '../src/watch-scheduler.js';
 
 const args = process.argv.slice(2);
@@ -186,7 +185,7 @@ if (flags.history) {
 // --- Clear history ---
 if (flags.clear) {
   // Clearing history before the first saved run must succeed without creating a file.
-  if (existsSync(historyPath)) writeFileSync(historyPath, '[]', 'utf8');
+  clearHistory(historyPath);
   console.log(`\n  ✅ History cleared: ${historyPath}\n`);
   process.exit(0);
 }
