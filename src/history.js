@@ -38,7 +38,10 @@ export function saveResult(result, historyPath, methodology) {
 
   mutate(path, target => {
     const raw = readBounded(target, HISTORY_LIMIT);
-    const history = raw === null ? [] : JSON.parse(raw);
+    const history = raw === null ? [] : JSON.parse(raw, (_key, value) => {
+      if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('Invalid non-finite history number; archive or explicitly clear before retrying');
+      return value;
+    });
     if (!Array.isArray(history)) throw new Error('Invalid history array; archive or explicitly clear before retrying');
     history.push({ ...result, ...(methodology ? { methodology } : {}), timestamp: new Date().toISOString() });
     replaceJson(target, history, HISTORY_LIMIT);
