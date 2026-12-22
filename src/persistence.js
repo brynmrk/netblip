@@ -20,6 +20,10 @@ function regular(path) {
 // even a dead PID check cannot safely exclude PID reuse or a competing recovery.
 export function mutate(path, operation, createParent = true) {
   const absolute = resolve(path);
+  const name = basename(absolute).replace(/[. ]+$/, '');
+  if (/\.netblip-lock$/i.test(name) || /^\.netblip-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i.test(name)) {
+    throw new Error('Reserved persistence filename; select another history path');
+  }
   if (createParent) mkdirSync(dirname(absolute), { recursive: true, mode: 0o700 });
   let parent;
   try { parent = realpathSync(dirname(absolute)); }
@@ -58,7 +62,7 @@ export function readBounded(path, limit) {
       size += count;
     }
     if (size > limit) throw new Error('Persistence file exceeds limit');
-    return buffer.subarray(0, size).toString('utf8');
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, size));
   } finally { closeSync(fd); }
 }
 
