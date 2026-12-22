@@ -151,6 +151,21 @@ describe('Fast.com token recovery and fallback', () => {
     expect(existsSync(tokenPath)).toBe(false);
   });
 
+  it('preserves a newer cache when an older token is rejected', async () => {
+    storeToken('oldToken');
+    global.fetch = fn(async (url) => {
+      if (String(url).startsWith('https://api.fast.com/')) {
+        storeToken('newerToken');
+        return fastRejected(403);
+      }
+      if (url === 'https://fast.com/') throw new Error('refresh unavailable');
+      throw new Error('Unexpected URL');
+    });
+    const provider = await resolveFast();
+    expect(provider.provider).toBe('cloudflare');
+    expect(cachedToken()).toBe('newerToken');
+  });
+
   it('does not rescrape or invalidate cache on transient HTTP 503 failures', async () => {
     storeToken('goodCachedToken');
     global.fetch = fn(async (url) => {
