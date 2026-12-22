@@ -193,7 +193,7 @@ test('injected access denial preserves history and releases lock', async t => {
   writeFileSync(path, '[1]');
   const original = fs.openSync;
   fs.openSync = (target, flags, ...args) => {
-    if (target === path && typeof flags === 'number') throw Object.assign(new Error('injected access denial'), { code: 'EACCES' });
+    if (typeof flags === 'number' && String(target).endsWith('history.json')) throw Object.assign(new Error('injected access denial'), { code: 'EACCES' });
     return original(target, flags, ...args);
   };
   syncBuiltinESMExports();
@@ -201,4 +201,52 @@ test('injected access denial preserves history and releases lock', async t => {
   finally { fs.openSync = original; syncBuiltinESMExports(); }
   assert.equal(readFileSync(path, 'utf8'), '[1]');
   assert.equal(existsSync(path + '.netblip-lock'), false);
+});
+
+test('symlink history rejects mutations without changing the referent', async t => {
+  const { symlinkSync } = await import('node:fs');
+  const path = fixture(t);
+  const alias = join(path, '..', 'alias.json');
+  writeFileSync(path, '[1]');
+  try { symlinkSync(path, alias, 'file'); }
+  catch (error) {
+    if (process.platform !== 'win32' || !['EPERM', 'EACCES'].includes(error.code)) throw error;
+    // Windows without symlink privilege: inject the same lstat classification.
+    const { default: fs } = await import('node:fs');
+    const { syncBuiltinESMExports } = await import('node:module');
+    const original = fs.lstatSync;
+    fs.lstatSync = (target, ...args) => String(target).endsWith('alias.json')
+      ? { isFile: () => false, nlink: 1 } : original(target, ...args);
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => saveResult({ id: 2 }, alias), /single-link/);
+      assert.throws(() => clearHistory(alias), /single-link/);
+    } finally { fs.lstatSync = original; syncBuiltinESMExports(); }
+    assert.equal(readFileSync(path, 'utf8'), '[1]');
+    return;
+  }
+  assert.throws(() => saveResult({ id: 2 }, alias), /single-link/);
+  assert.throws(() => clearHistory(alias), /single-link/);
+  assert.equal(readFileSync(path, 'utf8'), '[1]');
+  assert.equal(readFileSync(alias, 'utf8'), '[1]');
+});
+
+test('reader sees complete old and new snapshots across replacement', async t => {
+  const { default: fs } = await import('node:fs');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const path = fixture(t);
+  saveResult({ id: 0 }, path);
+  const original = fs.renameSync;
+  let observed = 0;
+  fs.renameSync = (from, to) => {
+    assert.deepEqual(loadHistory(path).map(row => row.id), [0]);
+    assert.deepEqual(JSON.parse(readFileSync(from, 'utf8')).map(row => row.id), [0, 1]);
+    original(from, to);
+    assert.deepEqual(loadHistory(path).map(row => row.id), [0, 1]);
+    observed++;
+  };
+  syncBuiltinESMExports();
+  try { saveResult({ id: 1 }, path); }
+  finally { fs.renameSync = original; syncBuiltinESMExports(); }
+  assert.equal(observed, 1);
 });
