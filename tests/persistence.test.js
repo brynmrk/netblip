@@ -105,3 +105,48 @@ test('injected rename failure preserves original and cleans temporary file', asy
   assert.deepEqual(loadHistory(path).map(row => row.id), [0]);
   assert.deepEqual(fs.readdirSync(join(path, '..')), ['history.json']);
 });
+
+test('successful subprocess writers preserve all acknowledged entries', { timeout: 10000 }, async t => {
+  const { spawn } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const path = fixture(t);
+  const worker = fileURLToPath(new URL('./fixtures/persistence-append.mjs', import.meta.url));
+  const ids = Array.from({ length: 16 }, (_, id) => id);
+  const children = ids.map(id => spawn(process.execPath, [worker, path, String(id)], { stdio: ['ignore', 'pipe', 'pipe'] }));
+  t.after(() => { for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
+  const results = await Promise.all(children.map(child => new Promise((resolve, reject) => {
+    let output = '';
+    child.stdout.on('data', chunk => { output += chunk; });
+    child.stderr.resume();
+    child.once('error', reject);
+    child.once('close', code => resolve({ code, output: output.trim() }));
+  })));
+  const acknowledged = ids.filter(id => results[id].code === 0);
+  assert.ok(acknowledged.length > 0);
+  for (const id of ids) assert.deepEqual(results[id], acknowledged.includes(id) ? { code: 0, output: 'saved' } : { code: 2, output: 'busy' });
+  assert.deepEqual(loadHistory(path).map(row => row.id).sort((a, b) => a - b), acknowledged);
+  for (const id of ids.filter(id => !acknowledged.includes(id))) saveResult({ id }, path);
+  assert.deepEqual(loadHistory(path).map(row => row.id).sort((a, b) => a - b), ids);
+});
+
+for (const method of ['writeFileSync', 'fsyncSync']) {
+  test('injected ' + method + ' failure preserves history and releases lock', async t => {
+    const { default: fs } = await import('node:fs');
+    const { syncBuiltinESMExports } = await import('node:module');
+    const path = fixture(t);
+    saveResult({ id: 0 }, path);
+    const original = fs[method];
+    let calls = 0;
+    fs[method] = (...args) => {
+      if (method === 'writeFileSync' && ++calls === 1) return original(...args);
+      throw new Error('injected persistence fault');
+    };
+    syncBuiltinESMExports();
+    try { assert.throws(() => saveResult({ id: 1 }, path), /injected persistence fault/); }
+    finally { fs[method] = original; syncBuiltinESMExports(); }
+    assert.deepEqual(loadHistory(path).map(row => row.id), [0]);
+    assert.deepEqual(fs.readdirSync(join(path, '..')), ['history.json']);
+    saveResult({ id: 2 }, path);
+    assert.deepEqual(loadHistory(path).map(row => row.id), [0, 2]);
+  });
+}
