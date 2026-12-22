@@ -150,3 +150,55 @@ for (const method of ['writeFileSync', 'fsyncSync']) {
     assert.deepEqual(loadHistory(path).map(row => row.id), [0, 2]);
   });
 }
+
+test('invalid UTF-8 and non-finite history numbers survive rejected append byte-for-byte', t => {
+  const path = fixture(t);
+  for (const raw of [Buffer.from([91, 34, 255, 34, 93]), Buffer.from('[{"value":1e400}]')]) {
+    writeFileSync(path, raw);
+    assert.equal(loadHistory(path).length, 1);
+    assert.throws(() => saveResult({ id: 1 }, path));
+    assert.deepEqual(readFileSync(path), raw);
+    assert.equal(existsSync(path + '.netblip-lock'), false);
+  }
+});
+
+test('reserved mutation targets cannot overwrite sidecars or temporary files', t => {
+  const path = fixture(t);
+  for (const name of ['history.json.netblip-lock', 'history.json.NETBLIP-LOCK', '.netblip-12345678-1234-1234-1234-123456789abc.tmp']) {
+    const target = join(path, '..', name);
+    writeFileSync(target, '[1]');
+    assert.deepEqual(loadHistory(target), [1]);
+    assert.throws(() => saveResult({ id: 1 }, target), /Reserved/);
+    assert.throws(() => clearHistory(target), /Reserved/);
+    assert.equal(readFileSync(target, 'utf8'), '[1]');
+  }
+});
+
+test('hard-linked history rejects mutations without changing either name', async t => {
+  const { linkSync } = await import('node:fs');
+  const path = fixture(t);
+  const alias = join(path, '..', 'alias.json');
+  writeFileSync(path, '[1]');
+  linkSync(path, alias);
+  assert.throws(() => saveResult({ id: 2 }, path), /single-link/);
+  assert.throws(() => clearHistory(alias), /single-link/);
+  assert.equal(readFileSync(path, 'utf8'), '[1]');
+  assert.equal(readFileSync(alias, 'utf8'), '[1]');
+});
+
+test('injected access denial preserves history and releases lock', async t => {
+  const { default: fs } = await import('node:fs');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const path = fixture(t);
+  writeFileSync(path, '[1]');
+  const original = fs.openSync;
+  fs.openSync = (target, flags, ...args) => {
+    if (target === path && typeof flags === 'number') throw Object.assign(new Error('injected access denial'), { code: 'EACCES' });
+    return original(target, flags, ...args);
+  };
+  syncBuiltinESMExports();
+  try { assert.throws(() => saveResult({ id: 2 }, path), /access denial/); }
+  finally { fs.openSync = original; syncBuiltinESMExports(); }
+  assert.equal(readFileSync(path, 'utf8'), '[1]');
+  assert.equal(existsSync(path + '.netblip-lock'), false);
+});
