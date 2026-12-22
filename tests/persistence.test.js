@@ -64,3 +64,44 @@ test('stale lock is not stolen automatically', t => {
   assert.equal(existsSync(path), false);
   assert.equal(existsSync(path + '.netblip-lock'), true);
 });
+
+test('subprocess lock excludes append and clear; killed owner leaves recoverable state', { timeout: 8000 }, async t => {
+  const { fork } = await import('node:child_process');
+  const { once } = await import('node:events');
+  const { fileURLToPath } = await import('node:url');
+  const path = fixture(t);
+  saveResult({ id: 0 }, path);
+  const child = fork(fileURLToPath(new URL('./fixtures/persistence-worker.mjs', import.meta.url)), [path], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  const exited = once(child, 'exit');
+  t.after(async () => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); await exited; });
+  const [message] = await once(child, 'message');
+  assert.equal(message, 'before-rename');
+  assert.throws(() => saveResult({ id: 1 }, path), /busy/);
+  assert.throws(() => clearHistory(path), /busy/);
+  assert.deepEqual(loadHistory(path).map(row => row.id), [0]);
+  child.kill('SIGKILL');
+  await exited;
+  assert.deepEqual(loadHistory(path).map(row => row.id), [0]);
+  assert.throws(() => saveResult({ id: 1 }, path), /busy/);
+  rmSync(path + '.netblip-lock');
+  saveResult({ id: 1 }, path);
+  assert.deepEqual(loadHistory(path).map(row => row.id), [0, 1]);
+});
+
+test('injected rename failure preserves original and cleans temporary file', async t => {
+  const { default: fs } = await import('node:fs');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const path = fixture(t);
+  saveResult({ id: 0 }, path);
+  const original = fs.renameSync;
+  fs.renameSync = () => { throw new Error('injected rename failure'); };
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => saveResult({ id: 1 }, path), /injected rename failure/);
+  } finally {
+    fs.renameSync = original;
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(loadHistory(path).map(row => row.id), [0]);
+  assert.deepEqual(fs.readdirSync(join(path, '..')), ['history.json']);
+});
