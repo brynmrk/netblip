@@ -116,14 +116,18 @@ test('successful subprocess writers preserve all acknowledged entries', { timeou
   t.after(() => { for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
   const results = await Promise.all(children.map(child => new Promise((resolve, reject) => {
     let output = '';
+    let stderr = '';
     child.stdout.on('data', chunk => { output += chunk; });
-    child.stderr.resume();
+    child.stderr.on('data', chunk => { stderr += chunk; });
     child.once('error', reject);
-    child.once('close', code => resolve({ code, output: output.trim() }));
+    child.once('close', code => resolve({ code, output: output.trim(), stderr: stderr.trim() }));
   })));
   const acknowledged = ids.filter(id => results[id].code === 0);
   assert.ok(acknowledged.length > 0);
-  for (const id of ids) assert.deepEqual(results[id], acknowledged.includes(id) ? { code: 0, output: 'saved' } : { code: 2, output: 'busy' });
+  for (const id of ids) {
+    const { code, output, stderr } = results[id];
+    assert.deepEqual({ code, output }, acknowledged.includes(id) ? { code: 0, output: 'saved' } : { code: 2, output: 'busy' }, 'worker ' + id + ': ' + stderr);
+  }
   assert.deepEqual(loadHistory(path).map(row => row.id).sort((a, b) => a - b), acknowledged);
   for (const id of ids.filter(id => !acknowledged.includes(id))) saveResult({ id }, path);
   assert.deepEqual(loadHistory(path).map(row => row.id).sort((a, b) => a - b), ids);
