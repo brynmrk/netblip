@@ -37,6 +37,34 @@ test('contention rejects append and clear without losing entries', t => {
   assert.equal(existsSync(path + '.netblip-lock'), false);
 });
 
+test('Windows lock creation retries transient EPERM and preserves persistent failures', { skip: process.platform !== 'win32' }, async t => {
+  const { default: fs } = await import('node:fs');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const path = fixture(t);
+  const original = fs.openSync;
+  let failures = 2;
+  let calls = 0;
+  fs.openSync = (target, flags, ...args) => {
+    if (String(target).endsWith('.netblip-lock') && flags === 'wx') {
+      calls++;
+      if (failures-- > 0) throw Object.assign(new Error('injected lock denial'), { code: 'EPERM' });
+    }
+    return original(target, flags, ...args);
+  };
+  syncBuiltinESMExports();
+  try {
+    saveResult({ id: 1 }, path);
+    assert.equal(calls, 3);
+    assert.deepEqual(loadHistory(path).map(row => row.id), [1]);
+    calls = 0;
+    failures = 20;
+    assert.throws(() => saveResult({ id: 2 }, path), { code: 'EPERM' });
+    assert.equal(calls, 10);
+    assert.deepEqual(loadHistory(path).map(row => row.id), [1]);
+    assert.equal(existsSync(path + '.netblip-lock'), false);
+  } finally { fs.openSync = original; syncBuiltinESMExports(); }
+});
+
 test('history input and output bounds preserve original bytes and unrestricted reads', t => {
   const path = fixture(t);
   const raw = JSON.stringify(['x'.repeat(HISTORY_LIMIT)]);

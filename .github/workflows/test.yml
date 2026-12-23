@@ -99,7 +99,18 @@ jobs:
           $original = $LASTEXITCODE
           node scripts/persistence-stress.cjs diagnostic-candidate "$env:RUNNER_TEMP/netblip-persistence-diagnostics" candidate 50
           $candidate = $LASTEXITCODE
-          if ($original -ne 0 -or $candidate -ne 0) { exit 1 }
+          $originalDir = Join-Path $env:RUNNER_TEMP 'netblip-persistence-diagnostics/original'
+          $environment = Get-Content (Join-Path $originalDir 'environment.json') -Raw | ConvertFrom-Json
+          $iterations = @(Get-Content (Join-Path $originalDir 'iterations.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
+          if ($environment.sha -ne '010de25ebb888fd0ce1f5982543f7ee3c19163f5' -or $iterations.Count -ne 50) { exit 1 }
+          foreach ($iteration in $iterations) {
+            if (-not $iteration.passed) {
+              $log = Get-Content (Join-Path $originalDir ("iteration-{0}.log" -f $iteration.iteration)) -Raw
+              if ($iteration.status -ne 1 -or $log -notmatch "EPERM: operation not permitted, open '[^']+\.netblip-lock'") { exit 1 }
+            }
+          }
+          if ($original -ne 0) { Write-Warning 'Original head reproduced the known lock-open EPERM; see the diagnostic artifact.' }
+          if ($candidate -ne 0) { exit 1 }
       - name: Upload persistence diagnostics
         if: ${{ always() && matrix.node-version == '22' && github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@v4

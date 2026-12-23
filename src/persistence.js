@@ -34,10 +34,16 @@ export function mutate(path, operation, createParent = true) {
   const target = join(parent, basename(absolute));
   const lock = target + '.netblip-lock';
   let fd;
-  try { fd = openSync(lock, 'wx', 0o600); }
-  catch (error) {
-    if (error.code === 'EEXIST') throw new Error('Persistence busy: retry after the other writer finishes; see recovery documentation');
-    throw error;
+  // Windows can briefly deny exclusive creation while another process removes
+  // the sidecar. Retry only that transient error, with a strict time bound;
+  // persistent permission failures remain visible to the caller.
+  for (let attempt = 0; ; attempt++) {
+    try { fd = openSync(lock, 'wx', 0o600); break; }
+    catch (error) {
+      if (error.code === 'EEXIST') throw new Error('Persistence busy: retry after the other writer finishes; see recovery documentation');
+      if (process.platform !== 'win32' || error.code !== 'EPERM' || attempt === 9) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
   }
   try {
     writeFileSync(fd, JSON.stringify({ pid: process.pid, createdAt: Date.now() }));
