@@ -14,7 +14,8 @@
  *   If both attempts fail, Cloudflare is used as full fallback.
  */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'fs';
+import { rmSync } from 'fs';
+import { mutate, readBounded, replaceJson, CACHE_LIMIT } from './persistence.js';
 import { join } from 'path';
 import { homedir } from 'os';
 import { withNetworkTimeout, NetworkAbortError } from './network.js';
@@ -33,20 +34,14 @@ function getTokenCachePath() {
   return join(homedir(), '.netblip', 'fast-token-cache.json');
 }
 
-function ensureCacheDir() {
-  const dir = join(homedir(), '.netblip');
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-}
 
 /**
  * Read cached token from disk. Returns null if missing, expired, or corrupt.
  * @param {boolean} [ignoreExpiry=false] - If true, return stale cache (for fallback)
  */
-function readTokenCache(ignoreExpiry = false) {
-  const path = getTokenCachePath();
-  if (!existsSync(path)) return null;
+function readTokenCache(ignoreExpiry = false, path = getTokenCachePath()) {
   try {
-    const cache = JSON.parse(readFileSync(path, 'utf8'));
+    const cache = JSON.parse(readBounded(path, CACHE_LIMIT));
     if (typeof cache?.token !== 'string' || !/^[a-zA-Z0-9]+$/.test(cache.token) ||
       !Number.isFinite(cache.savedAt) || cache.savedAt <= 0 || cache.savedAt > Date.now()) {
       return null;
@@ -63,12 +58,7 @@ function readTokenCache(ignoreExpiry = false) {
  */
 function writeTokenCache(token) {
   try {
-    ensureCacheDir();
-    writeFileSync(
-      getTokenCachePath(),
-      JSON.stringify({ token, savedAt: Date.now() }, null, 2),
-      'utf8'
-    );
+    mutate(getTokenCachePath(), target => replaceJson(target, { token, savedAt: Date.now() }, CACHE_LIMIT));
   } catch {
     // non-fatal — cache write failure is fine
   }
@@ -79,9 +69,10 @@ function writeTokenCache(token) {
  * Only delete if the file still contains the token we saw rejected.
  */
 function invalidateTokenCache(rejectedToken) {
-  if (readTokenCache(true) !== rejectedToken) return;
   try {
-    rmSync(getTokenCachePath(), { force: true });
+    mutate(getTokenCachePath(), target => {
+      if (readTokenCache(true, target) === rejectedToken) rmSync(target, { force: true });
+    }, false);
   } catch {
     // Cache cleanup is best-effort; the current invocation still falls back.
   }

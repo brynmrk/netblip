@@ -46,7 +46,7 @@ jobs:
   windows:
     name: Windows tests (${{ matrix.node-version }})
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -76,6 +76,49 @@ jobs:
         run: node scripts/watch-smoke.cjs
       - name: Windows process and CLI smoke tests
         run: node scripts/windows-smoke.cjs
+      - name: Check out original diagnostic head
+        if: ${{ matrix.node-version == '22' && github.event_name == 'pull_request' }}
+        uses: actions/checkout@v4
+        with:
+          ref: 010de25ebb888fd0ce1f5982543f7ee3c19163f5
+          path: diagnostic-original
+          persist-credentials: false
+      - name: Check out exact PR head
+        if: ${{ matrix.node-version == '22' && github.event_name == 'pull_request' }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: diagnostic-candidate
+          persist-credentials: false
+      - name: Stress original and candidate persistence on Windows Node 22
+        if: ${{ matrix.node-version == '22' && github.event_name == 'pull_request' }}
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          node scripts/persistence-stress.cjs diagnostic-original "$env:RUNNER_TEMP/netblip-persistence-diagnostics" original 50
+          $original = $LASTEXITCODE
+          node scripts/persistence-stress.cjs diagnostic-candidate "$env:RUNNER_TEMP/netblip-persistence-diagnostics" candidate 50
+          $candidate = $LASTEXITCODE
+          $originalDir = Join-Path $env:RUNNER_TEMP 'netblip-persistence-diagnostics/original'
+          $environment = Get-Content (Join-Path $originalDir 'environment.json') -Raw | ConvertFrom-Json
+          $iterations = @(Get-Content (Join-Path $originalDir 'iterations.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
+          if ($environment.sha -ne '010de25ebb888fd0ce1f5982543f7ee3c19163f5' -or $iterations.Count -ne 50) { exit 1 }
+          foreach ($iteration in $iterations) {
+            if (-not $iteration.passed) {
+              $log = Get-Content (Join-Path $originalDir ("iteration-{0}.log" -f $iteration.iteration)) -Raw
+              if ($iteration.status -ne 1 -or $log -notmatch "EPERM: operation not permitted, open '[^']+\.netblip-lock'") { exit 1 }
+            }
+          }
+          if ($original -ne 0) { Write-Warning 'Original head reproduced the known lock-open EPERM; see the diagnostic artifact.' }
+          if ($candidate -ne 0) { exit 1 }
+      - name: Upload persistence diagnostics
+        if: ${{ always() && matrix.node-version == '22' && github.event_name == 'pull_request' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-node22-persistence-diagnostics
+          path: ${{ runner.temp }}/netblip-persistence-diagnostics
+          if-no-files-found: error
+          retention-days: 14
 
   macos:
     name: macOS tests (${{ matrix.node-version }})

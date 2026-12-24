@@ -1,5 +1,6 @@
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs';
-import { join, dirname } from 'path';
+import { readFileSync, existsSync } from 'fs';
+import { join } from 'path';
+import { mutate, readBounded, replaceJson, clearExisting, HISTORY_LIMIT } from './persistence.js';
 import { homedir } from 'os';
 import { isQualityHistory, hasFullHistoryMeasurement, qualityHistoryKey, aggregateQualityHistory, meanHistoryValues } from './quality-history.js';
 
@@ -35,14 +36,21 @@ export function loadHistory(historyPath) {
 export function saveResult(result, historyPath, methodology) {
   const path = getHistoryPath(historyPath);
 
-  // Ensure directory exists
-  const dir = dirname(path);
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-
-  const history = loadHistory(path);
-  history.push({ ...result, ...(methodology ? { methodology } : {}), timestamp: new Date().toISOString() });
-  writeFileSync(path, JSON.stringify(history, null, 2), 'utf8');
+  mutate(path, target => {
+    const raw = readBounded(target, HISTORY_LIMIT);
+    const history = raw === null ? [] : JSON.parse(raw, (_key, value) => {
+      if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('Invalid non-finite history number; archive or explicitly clear before retrying');
+      return value;
+    });
+    if (!Array.isArray(history)) throw new Error('Invalid history array; archive or explicitly clear before retrying');
+    history.push({ ...result, ...(methodology ? { methodology } : {}), timestamp: new Date().toISOString() });
+    replaceJson(target, history, HISTORY_LIMIT);
+  });
   return path;
+}
+
+export function clearHistory(historyPath) {
+  clearExisting(getHistoryPath(historyPath));
 }
 
 /**

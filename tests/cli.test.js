@@ -3,7 +3,7 @@ import { expect, each, fn, spyOn, clearMocks, restoreMocks, restoreGlobals } fro
 import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname, join } from 'path';
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 
 const testDir = dirname(fileURLToPath(import.meta.url));
@@ -33,6 +33,8 @@ function runCli(args = [], env = {}) {
           NETBLIP_CONFIG: isolatedConfigPath,
           NETBLIP_TEST_ISOLATE_HOME_STATE: '1',
           ...env,
+          HOME: outputDir,
+          USERPROFILE: outputDir,
         },
         stdio: ['ignore', stdoutFd, stderrFd],
       }
@@ -87,6 +89,24 @@ describe('netblip CLI', () => {
 
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('[fast.com (Netflix)]');
+  });
+
+  it('does not modify caller home cache during mocked Fast discovery', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'netblip-caller-home-'));
+    try {
+      mkdirSync(join(home, '.netblip'));
+      const cache = join(home, '.netblip', 'fast-token-cache.json');
+      const original = JSON.stringify({ token: 'originalToken', savedAt: 1 });
+      writeFileSync(cache, original);
+      const result = await runCli([], {
+        HOME: home, USERPROFILE: home, NETBLIP_PROVIDER: 'fast',
+        NETBLIP_LATENCY_SAMPLES: '1', NETBLIP_UPLOAD_SIZE_MB: '0.0001',
+      });
+      expect(result.code).toBe(0);
+      expect(readFileSync(cache, 'utf8')).toBe(original);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it('honors NETBLIP_SAVE_HISTORY without --save', async () => {
